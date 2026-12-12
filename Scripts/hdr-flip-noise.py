@@ -13,6 +13,7 @@ Captures are given as the base path of the engine's output, i.e. the file withou
 """
 import argparse
 import importlib.util
+import json
 import statistics
 import sys
 from pathlib import Path
@@ -47,6 +48,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--ref", required=True, help="reference capture base (<base>_hdr.npy)")
     ap.add_argument("--runs", nargs="+", required=True, help="repeat capture bases of one technique")
+    ap.add_argument("--json", help="write the spread stats here, the input of hdr-flip-gate.py --spread")
     args = ap.parse_args(argv)
 
     qb = load_quality_bench()
@@ -75,6 +77,8 @@ def main(argv=None):
     s = spread_stats(scores)
     print(f"HDR-FLIP over {s['n']} repeats: mean {s['mean']:.5f}, stdev {s['stdev']:.5f}, "
           f"range {s['range']:.5f} ({s['relRange'] * 100:.2f}% of mean)")
+    if args.json:
+        Path(args.json).write_text(json.dumps(s, indent=2) + "\n")
     return 0
 
 
