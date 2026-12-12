@@ -155,7 +155,7 @@ becomes a failure instead of blocking), checks the exit code, and scans the log 
 ```
 py Scripts/smoke-test.py                 # 120 frames, 180s timeout/app (Editor 480s: it pays the cold cook), Debug build
 py Scripts/smoke-test.py --frames 300    # longer soak
-py Scripts/smoke-test.py --only Editor   # single target (Editor | Runtime | Pong | Reflections | AlphaBlend | Sprites)
+py Scripts/smoke-test.py --only Editor   # single target (Editor | Runtime | Pong | Reflections | AlphaBlend | Sprites | SpriteAtlas)
 py Scripts/smoke-test.py --only Runtime --project Projects/Pong/Pong.ssproj   # boot a non-Sandbox project the way Play Standalone does
 py Scripts/smoke-test.py --warnings-fail # treat [warning] lines as failures too
 py Scripts/smoke-test.py --from-exe-dir  # working directory = the exe's folder, as a double-click launches it
@@ -1280,6 +1280,8 @@ and the translate gizmo's behaviour under the ortho camera has not run on a GPU.
 **`Sprites.world` is the testbed**, booted by smoke as `Sprites` (its camera is pixel-perfect at 16 PPU, 320x180 reference): a 64x64 checkerboard magnified with `Nearest` and with
 `Linear`, a layer -1 logo 2 units nearer the camera that still draws under them, two layer 1 logos over them (one `FlipX`,
 tinted at 0.7 alpha), and a rotated layer 1, order 1 checker over the logo it overlaps, and `Checker Rect`, the top-left 32x32 texels of the checker at 2x2 units. The `Rect` path (shader UV offset and scale, instance layout) has not run on a GPU.
+
+**`SpriteAtlas.world` is the testbed for atlas `Rect`**, booted by smoke as `SpriteAtlas`: the 64x64 checkerboard drawn as a 3x3 grid of 16x16-texel regions at x,y in {0,24,48} (the 48 row and column touch the texture edge), a `Rect` of zero width (whole texture) beside it, the edge corner region `FlipX` and `FlipY` (flips mirror the region, not the texture), and a tinted half-alpha region. Every region is `Nearest`. Not run on a GPU: the scene loading and the regions drawing as intended are unconfirmed; `Scripts/test_smoke_test_exe.py` pins only that the target is listed and its scene file exists and parses.
 
 ## Subgroup size
 
