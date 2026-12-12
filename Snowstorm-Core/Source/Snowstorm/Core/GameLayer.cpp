@@ -24,6 +24,7 @@
 #include "Snowstorm/Components/VisibilityComponents.hpp"
 
 #include "Snowstorm/Render/RendererUtils.hpp"
+#include "Snowstorm/Render/Shader.hpp"
 #include "Snowstorm/Render/SceneBounds.hpp"
 #include "Snowstorm/Core/PlatformDetection.hpp"
 #include <spdlog/fmt/fmt.h>
@@ -278,6 +279,14 @@ namespace Snowstorm
 		}
 
 		m_World->OnUpdate(ts);
+
+		m_Readiness.Update(
+		    m_World->GetSingleton<AssetManagerSingleton>().PendingLoadCount(),
+		    Application::Get().GetServiceManager().GetService<ShaderLibrary>().PendingCompileCount());
+		if (m_Readiness.BecameReady())
+		{
+			SS_CORE_INFO("Scene ready: assets resident and shaders compiled.");
+		}
 
 		if (m_Cooking)
 		{
