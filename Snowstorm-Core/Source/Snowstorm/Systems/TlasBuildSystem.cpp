@@ -7,11 +7,14 @@
 #include "Snowstorm/Core/EngineCVars.hpp"
 #include "Snowstorm/Core/Log.hpp"
 #include "Snowstorm/Render/Buffer.hpp"
+#include "Snowstorm/Render/EmissiveLightList.hpp"
 #include "Snowstorm/Render/MaterialInstance.hpp"
 #include "Snowstorm/Render/Mesh.hpp"
 #include "Snowstorm/Render/Renderer.hpp"
 #include "Snowstorm/Systems/ReflectionGeometrySingleton.hpp"
+#include "Snowstorm/Systems/ReflectionTablePlan.hpp"
 #include "Snowstorm/Systems/TlasInstanceMapSingleton.hpp"
+#include "Snowstorm/Systems/TlasRebuildRule.hpp"
 #include "Snowstorm/World/World.hpp"
 
 #include "Platform/Vulkan/VulkanBindlessManager.hpp"
@@ -26,21 +29,10 @@ namespace Snowstorm
 		// PLACEMENT changes (the transform of a MESH entity moved).
 		//
 		// Add/remove are one-shot events (spawn/despawn) — cheap to over-trigger, so left unfiltered.
-		if (!ChangedView<MeshComponent>().empty()) // mesh resolved / swapped
-			return true;
-		if (!InitView<MeshComponent>().empty() || !InitView<TransformComponent>().empty())
-			return true;
-		if (!FiniView<MeshComponent>().empty() || !FiniView<TransformComponent>().empty())
-			return true;
-
-		// A whole-entity DESTROY (editor delete, despawn) is tracked separately from component removal —
-		// FiniView/RemovedView only sees explicit Remove<T>(), not registry.destroy(), so a deleted mesh
-		// would otherwise stay in the TLAS and keep casting an RT shadow/reflection/GI ghost after it's gone.
-		// Destroys are rare one-shot events, so rebuilding on any destroy is cheap (matches the add/remove
-		// "over-trigger is fine" stance above).
-		if (m_World->GetRegistry().AnyDestroyedThisFrame())
-			return true;
-
+		// A whole-entity DESTROY is tracked separately from component removal — FiniView/RemovedView only
+		// sees explicit Remove<T>(), not registry.destroy(), so a deleted mesh would otherwise stay in the
+		// TLAS and keep casting an RT shadow/reflection/GI ghost after it's gone.
+		//
 		// A MaterialComponent change must also rebuild: the geometry table caches each instance's material
 		// constants (albedo texture index, base color) for the RT reflection/GI shade. Materials resolve
 		// ASYNC and INDEPENDENTLY of meshes (MaterialResolveSystem sets MaterialInstance only once the
@@ -49,8 +41,12 @@ namespace Snowstorm
 		// below) and, without this check, never refreshes when the material lands, leaving GI/reflections lit
 		// with wrong albedo until something else re-dirties the scene (the "toggle GI/refl off+on fixes it"
 		// bug). Optimized shaders (slower cold compile) made this window reliably straddle the first build.
-		if (!ChangedView<MaterialComponent>().empty())
-			return true;
+		TlasRebuildRule::SceneChanges changes;
+		changes.MeshChanged = !ChangedView<MeshComponent>().empty();
+		changes.MeshOrTransformInit = !InitView<MeshComponent>().empty() || !InitView<TransformComponent>().empty();
+		changes.MeshOrTransformFini = !FiniView<MeshComponent>().empty() || !FiniView<TransformComponent>().empty();
+		changes.AnyDestroyed = m_World->GetRegistry().AnyDestroyedThisFrame();
+		changes.MaterialChanged = !ChangedView<MaterialComponent>().empty();
 
 		// Placement change is the PER-FRAME hot path: only a changed transform that belongs to a mesh entity
 		// moves an instance. This filters out the camera — whose transform CameraControllerSystem rewrites
@@ -61,10 +57,11 @@ namespace Snowstorm
 		{
 			if (reg.all_of<MeshComponent>(e))
 			{
-				return true;
+				changes.MeshTransformChanged = true;
+				break;
 			}
 		}
-		return false;
+		return TlasRebuildRule::IsSceneDirty(changes);
 	}
 
 	void TlasBuildSystem::Execute(Timestep)
@@ -77,7 +74,9 @@ namespace Snowstorm
 		// the traversal samples the albedo alpha at the hit UV). So table-need is exactly rt-active.
 		const bool rtActive = CVars::ShadowsRTActive() || CVars::AoRTActive() || CVars::ReflectionsRTActive() ||
 		                      CVars::GIRTActive() || CVars::PathTraceActive();
-		const bool justEnabled = rtActive && !m_WasRTActive;
+		TlasRebuildRule::RebuildState state;
+		state.RtActive = rtActive;
+		state.WasRtActive = m_WasRTActive;
 		m_WasRTActive = rtActive;
 		if (!rtActive)
 		{
@@ -87,8 +86,15 @@ namespace Snowstorm
 		// Toggling render.omm swaps which BLAS each cutout instance uses (OMM vs any-hit); force a rebuild on
 		// the edge so the A/B / safety switch takes effect on a static scene.
 		const bool ommEnabled = CVars::OmmEnabled.Get();
-		const bool ommToggled = m_BuiltOnce && ommEnabled != m_LastOmmEnabled;
+		state.BuiltOnce = m_BuiltOnce;
+		state.OmmEnabled = ommEnabled;
+		state.LastOmmEnabled = m_LastOmmEnabled;
 		m_LastOmmEnabled = ommEnabled;
+
+		const bool emissiveNee = CVars::PathTraceActive() && CVars::PathTraceEmissiveNee.Get();
+		state.EmissiveNee = emissiveNee;
+		state.LastEmissiveNee = m_LastEmissiveNee;
+		m_LastEmissiveNee = emissiveNee;
 
 		// While textures are still streaming, keep rebuilding: a cutout instance whose albedo isn't resident yet
 		// uses the any-hit fallback BLAS this frame (correct but unoptimized) and its OMM must bake once the real
@@ -97,13 +103,14 @@ namespace Snowstorm
 		// triggers the final rebuild that bakes its OMM.
 		auto& assets = SingletonView<AssetManagerSingleton>();
 		const uint32_t pendingLoads = assets.PendingLoadCount();
-		const bool streaming = pendingLoads > 0 || m_PrevPendingLoads > 0;
+		state.PendingLoads = pendingLoads;
+		state.PrevPendingLoads = m_PrevPendingLoads;
 		m_PrevPendingLoads = pendingLoads;
 
-		// Rebuild when the scene changed OR RT just turned on OR render.omm toggled OR assets are still streaming
+		// Rebuild when the scene changed OR RT just turned on OR render.omm or emissive NEE toggled OR assets are still streaming
 		// (the scene's per-frame dirty flags were consumed on prior frames, so a plain dirty-check would miss
 		// those edges).
-		if (m_BuiltOnce && !justEnabled && !ommToggled && !streaming && !IsSceneDirtyThisFrame())
+		if (!TlasRebuildRule::ShouldRebuild(state, IsSceneDirtyThisFrame()))
 		{
 			return;
 		}
@@ -122,6 +129,8 @@ namespace Snowstorm
 		// geometry through it (Inc 2). Filled in lockstep with `instances`, so record[i] describes the
 		// instance the GPU stamps instanceCustomIndex = i.
 		std::vector<GeometryRecord> geoRecords;
+		// Emissive list inputs, one per geoRecords entry (same order), only filled when emissive NEE is on.
+		std::vector<EmissiveLightList::InstanceInput> emissiveInputs;
 
 		// A cutout (glTF MASK) instance uses an OMM-carrying BLAS on an OMM-capable device (the micromap resolves
 		// coverage during traversal, any-hit only on UNKNOWN edges); elsewhere it falls back to the
@@ -207,6 +216,52 @@ namespace Snowstorm
 				rec.EmissiveB = c->EmissiveColor.b;
 			}
 			geoRecords.push_back(rec);
+			if (emissiveNee)
+			{
+				EmissiveLightList::InstanceInput in;
+				in.Instance = static_cast<uint32_t>(geoRecords.size() - 1);
+				in.Model = model;
+				in.Emissive = glm::vec3(rec.EmissiveR, rec.EmissiveG, rec.EmissiveB);
+				in.Positions = mc.MeshInstance->GetCpuPositions().data();
+				in.PositionCount = mc.MeshInstance->GetCpuPositions().size();
+				in.Indices = mc.MeshInstance->GetCpuIndices().data();
+				in.IndexCount = mc.MeshInstance->GetCpuIndices().size();
+				emissiveInputs.push_back(in);
+			}
+		}
+
+		// Emissive triangle list for path-tracer NEE (#154). Built before the table upload so each record carries its
+		// first list entry. Empty (count 0) when off, when nothing emits, or when the list is over its cap.
+		auto& emissiveGeo = SingletonView<ReflectionGeometrySingleton>();
+		emissiveGeo.EmissiveCount = 0;
+		emissiveGeo.EmissiveAddress = 0;
+		if (emissiveNee && !emissiveInputs.empty())
+		{
+			const EmissiveLightList::Result list = EmissiveLightList::Build(emissiveInputs);
+			if (list.Truncated)
+			{
+				SS_CORE_WARN("Emissive NEE disabled: more than {} emissive triangles (emission is gathered by BSDF sampling only).",
+				             EmissiveLightList::kMaxTriangles);
+			}
+			else if (!list.Triangles.empty())
+			{
+				const uint32_t n = static_cast<uint32_t>(list.Triangles.size());
+				if (!emissiveGeo.EmissiveTable || emissiveGeo.EmissiveCapacity < n)
+				{
+					emissiveGeo.EmissiveCapacity = n;
+					emissiveGeo.EmissiveTable = Buffer::Create(static_cast<size_t>(n) * sizeof(EmissiveLightList::GpuTriangle),
+					                                           BufferUsage::Storage, nullptr, false, "EmissiveLightList");
+				}
+				// Same drain as the geometry table below: prior frames may still read the previous list by address.
+				Renderer::WaitIdle();
+				emissiveGeo.EmissiveTable->SetData(list.Triangles.data(), n * sizeof(EmissiveLightList::GpuTriangle), 0);
+				emissiveGeo.EmissiveAddress = emissiveGeo.EmissiveTable->GetGPUAddress();
+				emissiveGeo.EmissiveCount = n;
+				for (size_t i = 0; i < geoRecords.size(); ++i)
+				{
+					geoRecords[i].EmissiveFirstTriangle = list.FirstTriangle[i];
+				}
+			}
 		}
 
 		// Publish the index->entity table for RT picking (consumed by the editor). Rebuilt every TLAS build
@@ -217,12 +272,13 @@ namespace Snowstorm
 		// GPU buffer when the instance count outgrows it (device-address Storage so the shader can RawBufferLoad
 		// records); address 0 when RT is off or the scene is empty so the shader falls back to the sky cube.
 		auto& reflGeo = SingletonView<ReflectionGeometrySingleton>();
-		if (!geoRecords.empty())
+		const uint32_t needed = static_cast<uint32_t>(geoRecords.size());
+		const ReflectionTablePlan tablePlan = PlanReflectionTable(needed, static_cast<bool>(reflGeo.Table), reflGeo.Capacity);
+		if (tablePlan.Publish)
 		{
-			const uint32_t needed = static_cast<uint32_t>(geoRecords.size());
-			if (!reflGeo.Table || reflGeo.Capacity < needed)
+			if (tablePlan.Recreate)
 			{
-				reflGeo.Capacity = needed;
+				reflGeo.Capacity = tablePlan.NewCapacity;
 				// DEVICE-LOCAL (hostVisible=false): the table is read on the GPU hot path — every reflection/GI
 				// ray that hits geometry does several RawBufferLoads here plus vertex/index fetches — but written
 				// only on a rare rebuild (scene edit). A host-visible allocation lands in system RAM on a discrete
