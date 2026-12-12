@@ -175,9 +175,9 @@ namespace Snowstorm
 			{
 				glm::mat4 LastVP{0.0f};
 				uint32_t Samples = 0;
-				uint32_t EnvNee = 1;      // last-used env-NEE toggle; a change restarts accumulation
-				uint32_t Sampler = 0;     // last-used sampler; a change restarts accumulation
-				uint32_t EmissiveNee = 0; // last-used emissive-NEE state; a change restarts accumulation
+				uint32_t EnvNee = 1;          // last-used env-NEE toggle; a change restarts accumulation
+				uint32_t Sampler = 0;         // last-used sampler; a change restarts accumulation
+				uint32_t EmissiveNee = 0;     // last-used emissive-NEE state; a change restarts accumulation
 				uint32_t ValidReflection = 0; // last-used render.pathtrace.validreflection
 			};
 			std::unordered_map<entt::entity, State> m_State; // per-viewport accumulated sample count + last VP
