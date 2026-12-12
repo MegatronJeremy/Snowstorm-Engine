@@ -110,80 +110,166 @@ namespace Snowstorm
 		return p;
 	}
 
+	namespace
+	{
+		std::optional<CookedIBL> ReadIBLFile(const std::filesystem::path& path, const uint64_t envHash,
+		                                     const uint32_t irradianceSize, const uint32_t prefilteredSize,
+		                                     const uint32_t prefilteredMips, const uint32_t brdfLutSize)
+		{
+			std::ifstream in(path, std::ios::binary);
+			if (!in.is_open())
+			{
+				return std::nullopt;
+			}
+
+			Header h{};
+			in.read(reinterpret_cast<char*>(&h), sizeof(h));
+			if (!in || h.Magic != kMagic || h.Version != kVersion || h.EnvHash != envHash)
+			{
+				return std::nullopt;
+			}
+
+			// Guard against a file baked with a different resolution config (e.g. a constant changed). Treat a
+			// dimension mismatch as a miss so the caller re-bakes at the current config.
+			if (h.IrradianceSize != irradianceSize || h.PrefilteredSize != prefilteredSize ||
+			    h.PrefilteredMips != prefilteredMips || h.BRDFLutSize != brdfLutSize)
+			{
+				return std::nullopt;
+			}
+
+			CookedIBL ibl;
+			ibl.IrradianceSize = h.IrradianceSize;
+			ibl.PrefilteredSize = h.PrefilteredSize;
+			ibl.PrefilteredMips = h.PrefilteredMips;
+			ibl.BRDFLutSize = h.BRDFLutSize;
+
+			// Irradiance: 6 faces, 1 mip each.
+			ibl.Irradiance.assign(6, std::vector<std::vector<uint8_t>>(1));
+			for (uint32_t f = 0; f < 6; ++f)
+			{
+				if (!ReadBlob(in, ibl.Irradiance[f][0]))
+				{
+					return std::nullopt;
+				}
+			}
+
+			// Prefiltered: 6 faces, PrefilteredMips mips each.
+			ibl.Prefiltered.assign(6, std::vector<std::vector<uint8_t>>(prefilteredMips));
+			for (uint32_t f = 0; f < 6; ++f)
+			{
+				for (uint32_t m = 0; m < prefilteredMips; ++m)
+				{
+					if (!ReadBlob(in, ibl.Prefiltered[f][m]))
+					{
+						return std::nullopt;
+					}
+				}
+			}
+
+			if (!ReadBlob(in, ibl.BRDFLut))
+			{
+				return std::nullopt;
+			}
+
+			if (!in)
+			{
+				SS_CORE_WARN("IBLCache: blob {} was truncated/unreadable; will re-bake.", path.string());
+				return std::nullopt;
+			}
+
+			if (IsAllZero(ibl))
+			{
+				SS_CORE_WARN("IBLCache: blob {} holds no texel data; will re-bake.", path.string());
+				return std::nullopt;
+			}
+
+			return ibl;
+		}
+	}
+
 	std::optional<CookedIBL> IBLCacheIO::Load(const uint64_t envHash, const uint32_t irradianceSize,
 	                                          const uint32_t prefilteredSize, const uint32_t prefilteredMips,
 	                                          const uint32_t brdfLutSize)
 	{
 		const auto path = GetCachePath(envHash);
-
-		std::ifstream in(path, std::ios::binary);
-		if (!in.is_open())
+		std::error_code ec;
+		if (!std::filesystem::exists(path, ec))
 		{
 			return std::nullopt;
 		}
 
-		Header h{};
-		in.read(reinterpret_cast<char*>(&h), sizeof(h));
-		if (!in || h.Magic != kMagic || h.Version != kVersion || h.EnvHash != envHash)
+		auto ibl = ReadIBLFile(path, envHash, irradianceSize, prefilteredSize, prefilteredMips, brdfLutSize);
+		if (ibl)
 		{
-			return std::nullopt;
+			std::filesystem::last_write_time(path, std::filesystem::file_time_type::clock::now(), ec);
 		}
-
-		// Guard against a file baked with a different resolution config (e.g. a constant changed). Treat a
-		// dimension mismatch as a miss so the caller re-bakes at the current config.
-		if (h.IrradianceSize != irradianceSize || h.PrefilteredSize != prefilteredSize ||
-		    h.PrefilteredMips != prefilteredMips || h.BRDFLutSize != brdfLutSize)
+		else
 		{
-			return std::nullopt;
+			// A rejected blob is replaced only if its exact environment is baked again; otherwise it lingers forever.
+			std::filesystem::remove(path, ec);
 		}
-
-		CookedIBL ibl;
-		ibl.IrradianceSize = h.IrradianceSize;
-		ibl.PrefilteredSize = h.PrefilteredSize;
-		ibl.PrefilteredMips = h.PrefilteredMips;
-		ibl.BRDFLutSize = h.BRDFLutSize;
-
-		// Irradiance: 6 faces, 1 mip each.
-		ibl.Irradiance.assign(6, std::vector<std::vector<uint8_t>>(1));
-		for (uint32_t f = 0; f < 6; ++f)
-		{
-			if (!ReadBlob(in, ibl.Irradiance[f][0]))
-			{
-				return std::nullopt;
-			}
-		}
-
-		// Prefiltered: 6 faces, PrefilteredMips mips each.
-		ibl.Prefiltered.assign(6, std::vector<std::vector<uint8_t>>(prefilteredMips));
-		for (uint32_t f = 0; f < 6; ++f)
-		{
-			for (uint32_t m = 0; m < prefilteredMips; ++m)
-			{
-				if (!ReadBlob(in, ibl.Prefiltered[f][m]))
-				{
-					return std::nullopt;
-				}
-			}
-		}
-
-		if (!ReadBlob(in, ibl.BRDFLut))
-		{
-			return std::nullopt;
-		}
-
-		if (!in)
-		{
-			SS_CORE_WARN("IBLCache: blob {} was truncated/unreadable; will re-bake.", path.string());
-			return std::nullopt;
-		}
-
-		if (IsAllZero(ibl))
-		{
-			SS_CORE_WARN("IBLCache: blob {} holds no texel data; will re-bake.", path.string());
-			return std::nullopt;
-		}
-
 		return ibl;
+	}
+
+	std::vector<size_t> PlanIBLCacheEviction(const std::vector<IBLCacheEntry>& entries, const uint64_t capBytes)
+	{
+		std::vector<size_t> evict;
+		if (capBytes == 0)
+		{
+			return evict;
+		}
+
+		uint64_t total = 0;
+		std::vector<size_t> order(entries.size());
+		for (size_t i = 0; i < entries.size(); ++i)
+		{
+			total += entries[i].Bytes;
+			order[i] = i;
+		}
+		std::sort(order.begin(), order.end(), [&](const size_t a, const size_t b)
+		          { return entries[a].LastUse != entries[b].LastUse ? entries[a].LastUse < entries[b].LastUse
+			                                                        : entries[a].Path < entries[b].Path; });
+		for (const size_t i : order)
+		{
+			if (total <= capBytes)
+			{
+				break;
+			}
+			total -= entries[i].Bytes;
+			evict.push_back(i);
+		}
+		return evict;
+	}
+
+	size_t IBLCacheIO::EvictToCap(const uint64_t capBytes)
+	{
+		std::error_code ec;
+		std::vector<IBLCacheEntry> entries;
+		for (std::filesystem::directory_iterator it(GetCachePath(0).parent_path(), ec), end; !ec && it != end;
+		     it.increment(ec))
+		{
+			if (it->path().extension() != ".ssibl")
+			{
+				continue;
+			}
+			std::error_code fileEc;
+			const auto bytes = it->file_size(fileEc);
+			const auto time = it->last_write_time(fileEc);
+			if (!fileEc)
+			{
+				entries.push_back({it->path(), bytes, time.time_since_epoch().count()});
+			}
+		}
+
+		size_t removed = 0;
+		for (const size_t i : PlanIBLCacheEviction(entries, capBytes))
+		{
+			if (std::filesystem::remove(entries[i].Path, ec))
+			{
+				++removed;
+			}
+		}
+		return removed;
 	}
 
 	bool IBLCacheIO::Save(const uint64_t envHash, const CookedIBL& ibl)
