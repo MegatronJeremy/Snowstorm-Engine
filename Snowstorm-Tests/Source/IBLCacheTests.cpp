@@ -3,6 +3,7 @@
 #include "Snowstorm/Assets/IBLCache.hpp"
 
 #include <filesystem>
+#include <vector>
 
 using namespace Snowstorm;
 
@@ -165,4 +166,25 @@ TEST_CASE("IBL cache refuses an all-zero payload", "[ibl][cache]")
 	REQUIRE(IBLCacheIO::Save(kHash, ibl));
 	CHECK(IBLCacheIO::Load(kHash, kSize, kSize, kMips, kSize).has_value());
 	std::filesystem::remove(IBLCacheIO::GetCachePath(kHash), ec);
+}
+
+TEST_CASE("IBL cache eviction drops least recently used first until the cap fits", "[ibl][cache]")
+{
+	const std::vector<IBLCacheEntry> entries = {
+	    {"a", 100, 30}, {"b", 100, 10}, {"c", 100, 20}, {"d", 100, 40}};
+
+	CHECK(PlanIBLCacheEviction(entries, 0).empty());
+	CHECK(PlanIBLCacheEviction(entries, 400).empty());
+	CHECK(PlanIBLCacheEviction(entries, 1000).empty());
+	CHECK(PlanIBLCacheEviction(entries, 399) == std::vector<size_t>{1});
+	CHECK(PlanIBLCacheEviction(entries, 250) == std::vector<size_t>{1, 2});
+	CHECK(PlanIBLCacheEviction(entries, 50) == std::vector<size_t>{1, 2, 0, 3});
+	CHECK(PlanIBLCacheEviction({}, 10).empty());
+}
+
+TEST_CASE("IBL cache eviction breaks mtime ties by path", "[ibl][cache]")
+{
+	const std::vector<IBLCacheEntry> entries = {{"z", 10, 5}, {"a", 10, 5}, {"m", 10, 5}};
+	CHECK(PlanIBLCacheEviction(entries, 20) == std::vector<size_t>{1});
+	CHECK(PlanIBLCacheEviction(entries, 10) == std::vector<size_t>{1, 2});
 }
