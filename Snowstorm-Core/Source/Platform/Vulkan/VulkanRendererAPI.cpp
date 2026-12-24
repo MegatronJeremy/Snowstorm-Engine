@@ -29,6 +29,7 @@ namespace Snowstorm
 	namespace
 	{
 		constexpr uint32_t s_MaxFramesInFlight = 2;
+		static_assert(VulkanBindlessManager::kFrameSets == s_MaxFramesInFlight);
 
 		VkDescriptorPool s_ImGuiPool = VK_NULL_HANDLE;
 	}
@@ -283,7 +284,7 @@ namespace Snowstorm
 		// until AFTER a successful acquire — resetting here and then bailing on OUT_OF_DATE would
 		// leave the fence unsignaled forever, hanging the next wait on this slot.)
 		vkWaitForFences(device, 1, &m_InFlightFences[m_CurrentFrameIndex], VK_TRUE, UINT64_MAX);
-		VulkanBindlessManager::Get().AdvanceFrame();
+		VulkanBindlessManager::Get().AdvanceFrame(m_CurrentFrameIndex);
 		VulkanDescriptorAllocator::Get().BeginFrame();
 		AdvanceVulkanRetireQueue();
 

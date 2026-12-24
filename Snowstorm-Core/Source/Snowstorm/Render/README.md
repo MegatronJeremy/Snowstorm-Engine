@@ -15,6 +15,13 @@ after destruction by `BeginFrame` (same call site as `VulkanBindlessManager::Adv
 set no longer stalls the device. Pools live until `Shutdown`. The policy arithmetic is backend-free in
 `DescriptorPoolPolicy.hpp` (Catch2-tested). Bindless keeps its own pool.
 
+The bindless set exists once per frame in flight (`VulkanBindlessManager::kFrameSets`), so a TLAS rebuild drains
+nothing (#11). Binding 2 cannot be `UPDATE_AFTER_BIND`, hence `SetAccelerationStructure` only records the handle and
+`AdvanceFrame` writes it into the current slot's set after that slot's fence wait. Textures and cubes are written to
+every set at once. Data that a rebuild rewrites and shaders read by device address (the RT geometry table, the
+emissive triangle list) lives in a `FrameSlotRing`, since validation cannot see a hazard on such a read. Both rules
+are `Render/FrameSlotRing.hpp`, tested in `FrameSlotRingTests`. Not run on a GPU.
+
 ## Shader and acceleration-structure tuning CVars
 
 All of these are `ReadOnly` (startup-only) and default to today's behaviour. `Scripts/speed-tune.py` searches them through `SS_*` env. None has run on a GPU.
