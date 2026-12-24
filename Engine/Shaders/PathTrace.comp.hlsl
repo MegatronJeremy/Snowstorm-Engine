@@ -305,7 +305,7 @@ float4 LoadVertexTangent(uint64_t vertexAddr, uint index)
 	return float4(vk::RawBufferLoad<float>(a, 4), vk::RawBufferLoad<float>(a + 4, 4), vk::RawBufferLoad<float>(a + 8, 4), vk::RawBufferLoad<float>(a + 12, 4));
 }
 
-// Cycles ensure_valid_reflection (Render/ValidReflection.hpp is the tested CPU mirror; keep them identical).
+// Cycles ensure_valid_reflection (Render/ValidReflection.hpp is the tested CPU mirror, so keep them identical).
 float3 EnsureValidReflection(float3 Ng, float3 I, float3 N)
 {
 	const float3 R = 2.0 * dot(N, I) * N - I;

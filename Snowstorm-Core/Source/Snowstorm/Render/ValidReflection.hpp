@@ -10,7 +10,7 @@
 namespace Snowstorm::ValidReflection
 {
 	// Smallest rotation of N towards Ng that lifts R = 2 (N.I) N - I to at least min(0.9 Ng.I, 0.01) above the
-	// geometric surface. I points away from the surface (towards the viewer); Ng and N are unit, Ng.I > 0.
+	// geometric surface. I points away from the surface (towards the viewer). Ng and N are unit and Ng.I > 0.
 	// With N' = x X + z Ng (X = N projected onto the Ng plane, normalised), N'.R' = threshold squares into
 	// 4A z^4 - 4 (A + Iz t) z^2 + (Iz + t)^2 = 0, A = Ix^2 + Iz^2, and the two roots in z^2 are
 	// ((A + Iz t) +- sqrt(Ix^2 (A - t^2))) / 2A. Squaring admits a root with the wrong sign of Ix, so a root is
