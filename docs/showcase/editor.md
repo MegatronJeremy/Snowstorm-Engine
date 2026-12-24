@@ -37,7 +37,7 @@ The Performance tab shows frame, per-phase and per-system CPU milliseconds and p
 
 ## Assets
 
-Files under the project's `assets/` folder are imported when they appear or change (a file watcher; *Rescan* is the manual fallback). Dropping files from the OS onto the Content Browser imports them (models, textures, shaders, audio) through `AssetManagerSingleton::ImportFile`, the single entry point for a file joining the project, so a file lands in `<assets>/<type>/` without overwriting. *File > Import Model...* and *File > Cook Assets* cover the explicit paths; cooking runs the same function as `--cook.assets`.
+Files under the project's `assets/` folder are imported when they appear or change (a file watcher; *Rescan* is the manual fallback). Dropping files from the OS onto the Content Browser imports them (models, textures, shaders, audio) through `AssetManagerSingleton::ImportFile`, the single entry point for a file joining the project, so a file lands in `<assets>/<type>/` without overwriting. *File > Import Asset...* and *File > Cook Assets* cover the explicit paths; cooking runs the same function as `--cook.assets`.
 
 ### Material editor
 

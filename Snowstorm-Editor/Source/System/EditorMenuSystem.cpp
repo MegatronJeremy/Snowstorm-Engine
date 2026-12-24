@@ -141,7 +141,7 @@ namespace Snowstorm
 				if (ImGui::MenuItem("New Project..."))
 				{
 					// Opening must happen outside the menu (the menu closes on click) — see
-					// DrawNewProjectPopup, same flag-then-open pattern as the Import Model popup.
+					// DrawNewProjectPopup, same flag-then-open pattern as the Import Asset popup.
 					m_ShowNewProjectPopup = true;
 				}
 
@@ -220,7 +220,7 @@ namespace Snowstorm
 
 				ImGui::Separator();
 
-				if (ImGui::MenuItem("Import Model..."))
+				if (ImGui::MenuItem("Import Asset..."))
 				{
 					m_ShowImportPopup = true;
 				}
