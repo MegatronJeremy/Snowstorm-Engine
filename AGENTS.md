@@ -31,7 +31,12 @@ any machine, driven by any agent, behaves the same.
   commit before that review is fine. The gate is on `git push`. The same gate applies to anything
   else outward-facing or hard to reverse (issue comments, remote branches, force pushes).
 - **One increment per step.** Each step leaves the repo building and runnable. Small reviewable
-  changes beat big batches.
+  changes beat big batches. Repo hygiene (formatting sweeps, renames, doc reflows) goes in its own
+  PR, never bundled into a substantive change under review.
+- **Squash on merge, and write the squash message.** The default is the PR title over a list of the
+  branch's commit subjects, which drops the reasoning that split the commits. State the change, keep
+  the issue reference, and carry the load-bearing why into the body. A branch that cannot be described
+  in one commit message is two branches.
 - **A change to a showcased feature updates its page.** `docs/showcase/` pages carry measured numbers and images for a feature. The PR that changes the feature updates the page, its numbers (GPU, commit, date) and its images in the same PR.
 - **Prefer a short plan before touching a risky surface**: descriptor/binding layouts, serialization
   formats, shared or global state, public APIs. Two minutes of planning catches the class of bug that
@@ -63,7 +68,9 @@ any machine, driven by any agent, behaves the same.
   adjacency instead of by a stated relationship, so deleting the character alone relocates the habit
   into comma splices and stacked parentheticals. Name the relationship instead. Use a colon if the
   second half explains the first, "although" or "since" if it qualifies, parentheses for a genuine
-  aside, a semicolon between two independent clauses. A plain hyphen dash is fine.
+  aside, two sentences for two independent clauses. A plain hyphen dash is fine.
+- **No semicolon joining two clauses**, in comments, log text or prose. Like the em-dash it leaves
+  the link unsaid: write two sentences, or say how they connect ("so", "because").
 - **Revise, do not just constrain.** Run a second pass over your own draft: with the whole clause in
   context the connective can match how the sentence actually ended, which an upfront ban cannot do.
   Strip the other AI-writing tells on that pass (the "not just X, but Y" antithesis, rule-of-three
@@ -153,6 +160,10 @@ report a pass. Commit a new adapter's perf and RGA baselines. Quality baselines 
 they are committed but not device-keyed by path, so on a different GPU the gate reports SKIP and
 `--update-baseline` would overwrite the existing machine's set. Re-capture locally, keep it out of
 the commit, or move the reference machine deliberately.
+
+## Reference closure
+
+`Assets/ReferenceClosure.hpp` computes what a set of scenes reaches (#354): meshes, materials, textures with the role they cook as, audio and fragment shaders. A handle is any decimal string in the scene JSON that the registry knows, so a new component with an asset handle needs no table edit. `ComputeProjectClosure(assetDir, registryFile, scenes, closure)` runs it over a project on disk with no device and no active `Project` (`/Game/x` resolves to `<assetDir>/x`). A scene or material that cannot be read lands in `Unresolved`. `FormatClosureReport` prints a sorted, diffable listing. `ReferenceClosureTests` pin Sandbox's Sponza closure (25 meshes, 25 materials). Not yet wired into a tool: the `Tools/AssetCook` CLI, the CPU producers and the stage step are later PRs of the #354 plan. Built and run only by CI.
 
 ## Staging a runnable build
 
@@ -336,6 +347,8 @@ see, so treat it as part of the feature, not an afterthought.
   Use `SS_VERIFY` / `SS_CORE_VERIFY` for checks that must survive release builds.
 - Platform code goes behind `SS_PLATFORM_WINDOWS` (see `Core/PlatformDetection.hpp`). The engine
   currently `#error`s on non-Windows.
+- Source is stored as LF. With `core.autocrlf=true` the working copy shows CRLF, but git commits LF and
+  every tracked text file is LF. Do not CRLF-normalize a file, or the diff rewrites every line.
 - Headers are `.hpp`, translation units `.cpp`. Core globs all sources recursively, so a new file
   under `Snowstorm-Core/Source/` is picked up after re-running CMake (re-generate the solution).
 - **Formatting (format-on-touch):** the repo has a `.clang-format`. The `lint` CI checks the C++
@@ -615,3 +628,21 @@ The deeper fix for "I couldn't verify without the user" is to make state inspect
 - **Treat "I had to add a temporary on-screen probe" as a missing feature.** It usually means that
   state should be permanently visible (a debug overlay / stats panel / CVar dump). Consider promoting
   the probe into a real, toggleable diagnostic instead of deleting it.
+
+## Settled questions
+
+Open questions live in GitHub issues. These were investigated and turned out false, recorded here so
+they are not raised again.
+
+- Reflections.world (#282) did not regress in the 2026-10-15/16 window. Its IBL disk cache had been
+  written all zero by a readback that was mapped before its fence retired, and every later run loaded
+  it. #535 fixed the race and makes `IBLCacheIO` refuse an all-zero file.
+- The jitter sign (#439) is not wrong. GI, AO and reflections render with the jittered
+  view-projection and are sampled at plain screen UV, so no compensation is applied. `FrameCB.JitterUv`
+  is written and read by no shader. Only the old comments claimed otherwise.
+- `render.pathtrace.validreflection` (#371) does not brighten the path tracer. An A/B that showed a
+  1.2-1.4x gain ran its first arm right after a build that changed `PathTrace.comp`, so the compile
+  landed inside the capture window. With a warm cache the means agree to 1.0000. Before #542 any capture
+  taken straight after a shader change could do this.
+- Editor Play Standalone (#281) works on master. The likely earlier cause, the Runtime booting without
+  `--startup.project`, was fixed by #280.

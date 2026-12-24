@@ -2,6 +2,7 @@
 
 #include "Snowstorm/Assets/ReferenceClosure.hpp"
 
+#include <filesystem>
 #include <nlohmann/json.hpp>
 
 using namespace Snowstorm;
@@ -171,4 +172,55 @@ TEST_CASE("A malformed scene yields an empty closure", "[referenceclosure]")
 	Fixture f;
 	CHECK(f.Walk(nlohmann::json::parse("{}")).Meshes.empty());
 	CHECK(f.Walk(nlohmann::json::parse(R"({"Entities":[{"Name":"no components"},{"Components":[1]}]})")).Meshes.empty());
+}
+
+TEST_CASE("The report lists each reached asset by path, sorted, with texture roles", "[referenceclosure]")
+{
+	Fixture f;
+	const AssetHandle albedo = f.Add("/Game/t/b.png", AssetType::Texture);
+	const AssetHandle mesh = f.Add("/Game/meshes/a.obj", AssetType::Mesh);
+	f.Add("/Game/t/unused.png", AssetType::Texture);
+	MaterialAsset mat;
+	mat.AlbedoTexture = albedo;
+	const AssetHandle mh = f.AddMaterial("/Game/m.ssmat", mat);
+	const auto c = f.Walk(Scene(R"({"Snowstorm::MeshComponent":{"$asset":")" + mesh.ToString() + R"("},"Snowstorm::MaterialComponent":{"$asset":")" + mh.ToString() + R"("}})"));
+
+	const std::string report = FormatClosureReport(c, f.Registry);
+	CHECK(report.find("meshes 1\nmaterials 1\ntextures 1\n") == 0);
+	CHECK(report.find("mesh /Game/meshes/a.obj\n") != std::string::npos);
+	CHECK(report.find("texture /Game/t/b.png [albedo]\n") != std::string::npos);
+	CHECK(report.find("unused.png") == std::string::npos);
+	CHECK(report == FormatClosureReport(c, f.Registry));
+}
+
+TEST_CASE("Project paths resolve /Game against the asset directory and refuse other mounts", "[referenceclosure]")
+{
+	const std::filesystem::path assets = "proj/assets";
+	CHECK(ResolveProjectAssetPath(assets, "/Game/materials/m.ssmat") == assets / "materials/m.ssmat");
+	CHECK(ResolveProjectAssetPath(assets, "assets/materials/m.ssmat") == std::filesystem::path("proj") / "assets/materials/m.ssmat");
+	CHECK(ResolveProjectAssetPath(assets, "/Engine/Shaders/X.hlsl").empty());
+}
+
+TEST_CASE("The Sandbox Sponza scene reaches its meshes and materials with nothing unresolved", "[referenceclosure]")
+{
+	const std::filesystem::path assets = std::filesystem::path(SS_REPO_ROOT) / "Projects/Sandbox/assets";
+	ReferenceClosure c;
+	REQUIRE(ComputeProjectClosure(assets, assets / "AssetRegistry.json", {assets / "scenes/Sponza.world"}, c));
+
+	CHECK(c.Unresolved.empty());
+	CHECK(c.Meshes.size() == 25);
+	CHECK(c.Materials.size() == 25);
+	CHECK(c.Textures.size() >= 60);
+	CHECK_FALSE(c.Shaders.empty());
+	for (const uint64_t t : c.Textures)
+		CHECK(c.TextureRoles.contains(t));
+}
+
+TEST_CASE("A scene file that does not exist is reported, not skipped", "[referenceclosure]")
+{
+	const std::filesystem::path assets = std::filesystem::path(SS_REPO_ROOT) / "Projects/Sandbox/assets";
+	ReferenceClosure c;
+	REQUIRE(ComputeProjectClosure(assets, assets / "AssetRegistry.json", {assets / "scenes/DoesNotExist.world"}, c));
+	REQUIRE(c.Unresolved.size() == 1);
+	CHECK(c.Unresolved[0].find("DoesNotExist.world") != std::string::npos);
 }
