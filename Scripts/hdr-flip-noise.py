@@ -7,8 +7,9 @@ this spread would rule on a difference the measurement cannot resolve, so the sp
 HDR-FLIP threshold. Reports only; it picks no threshold and writes no baseline.
 
 Captures are given as the base path of the engine's output, i.e. the file without the `_hdr.npy` suffix
-(`<base>_hdr.npy` must exist). Needs flip-evaluator; exits 2 when it is missing, fewer than 2 repeats load or a
-score is not finite.
+(`<base>_hdr.npy` must exist). Needs flip-evaluator; exits 2 when it is missing, fewer than 2 repeats load, a
+score is not finite or the reference or a repeat holds non-finite values. --json is removed first, so a run that
+does not succeed leaves no spread behind.
 
   py Scripts/hdr-flip-noise.py --ref tmp/atrium_pt --runs tmp/r1/atrium_rtgi tmp/r2/atrium_rtgi tmp/r3/atrium_rtgi
 """
@@ -52,6 +53,8 @@ def main(argv=None):
     ap.add_argument("--runs", nargs="+", required=True, help="repeat capture bases of one technique")
     ap.add_argument("--json", help="write the spread stats here, the input of hdr-flip-gate.py --spread")
     args = ap.parse_args(argv)
+    if args.json:
+        Path(args.json).unlink(missing_ok=True)
 
     qb = load_quality_bench()
     ref = qb.load_hdr(Path(args.ref))
@@ -70,6 +73,10 @@ def main(argv=None):
         r = qb.flip_hdr(ref, img)
         if r is None:
             print("SKIP: flip-evaluator unavailable")
+            return 2
+        # flip_hdr zeroes non-finite values before scoring, so the score alone looks healthy.
+        if r[2] > 0:
+            print(f"SKIP: {r[2]} non-finite values in the reference {args.ref} plus {run}, no spread measured or written")
             return 2
         scores.append(r[0])
         print(f"  {run}: HDR-FLIP={r[0]:.5f}")
