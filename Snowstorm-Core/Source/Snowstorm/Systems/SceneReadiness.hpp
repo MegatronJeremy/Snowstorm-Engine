@@ -24,7 +24,7 @@ namespace Snowstorm
 			return Ready();
 		}
 
-		// True only on the Update call that turned the scene Ready (not-ready to ready); a scene that loads
+		// True only on the Update call that turned the scene Ready (not-ready to ready). A scene that loads
 		// more later and settles again reports it again.
 		[[nodiscard]] bool BecameReady() const { return m_BecameReady; }
 
