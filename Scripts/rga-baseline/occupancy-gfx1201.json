@@ -308,7 +308,7 @@
       "scratch": 0.0,
       "vgpr_spills": 0.0,
       "sgpr_spills": 0.0,
-      "isa_size": 39328.0,
+      "isa_size": 39220.0,
       "permutations": 2
     },
     "Pick.comp": {

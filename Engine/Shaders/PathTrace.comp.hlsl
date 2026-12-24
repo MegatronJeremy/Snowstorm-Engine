@@ -513,8 +513,7 @@ float BsdfPdf(Hit h, float3 Nr, float3 V, float3 L)
 	const float NoH = saturate(dot(Nr, H));
 	const float VoH = saturate(dot(V, H));
 	const float pdfDiff = NoL * INV_PI;
-	const bool specValid = dot(Nr, L) > 0.0 && dot(Nr, V) > 0.0;
-	const float pdfSpec = (VoH > 0.0 && specValid) ? (D_GGX(NoH, a) * NoH / (4.0 * VoH)) : 0.0;
+	const float pdfSpec = (VoH > 0.0) ? (D_GGX(NoH, a) * NoH / (4.0 * VoH)) : 0.0;
 	return pDiff * pdfDiff + pSpec * pdfSpec;
 }
 
