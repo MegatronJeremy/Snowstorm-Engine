@@ -669,9 +669,10 @@ namespace Snowstorm
 			texBatch.swap(m_CompletedTextures);
 		}
 
-		// Each upload is a staging copy plus a queue wait (and a mip blit for textures), so finalizing a
+		// Each upload is a staging copy plus a fence wait (and a mip blit for textures), so finalizing a
 		// whole scene's batch in one frame stalls it long enough for the OS to report the window as not
 		// responding. Uploads vary by orders of magnitude in size, hence a time budget rather than a count.
+		// The budget bounds upload cost only while uploads block, since it measures CPU wall time.
 		const auto finalizeStart = std::chrono::steady_clock::now();
 		const auto elapsedMs = [finalizeStart]
 		{
