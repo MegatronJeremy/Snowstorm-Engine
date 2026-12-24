@@ -10,6 +10,7 @@
 #include "Snowstorm/Render/Passes/PostProcessPass.hpp"
 #include "Snowstorm/Render/Passes/PresentPass.hpp"
 #include "Snowstorm/Render/Passes/SkyPass.hpp"
+#include "Snowstorm/Render/Passes/PixelUpscalePass.hpp"
 #include "Snowstorm/Render/Passes/SpritePass.hpp"
 #include "Snowstorm/Render/RenderPhaseContext.hpp"
 #include "Snowstorm/Render/RendererService.hpp" // TonemapParams (used in the effect-chain helper signatures)
@@ -107,8 +108,8 @@ namespace Snowstorm
 		// change; the same dangling-capture rule as the Setup* phases applies (see SetupDirectionalShadow).
 		void RenderViewport(FrameContext& fc, entt::entity vpEntity, const std::string& passSuffix);
 
-		// The whole frame of a Canvas2D viewport: sorted sprites into the present target, cleared to the
-		// camera's background. None of the Scene3D chain runs.
+		// The whole frame of a Canvas2D viewport: sorted sprites, cleared to the camera's background, into the
+		// present target or through a reference-size one (PixelUpscalePass). None of the Scene3D chain runs.
 		void RenderCanvas2D(FrameContext& fc, const CameraPick& cam, const RenderTargetComponent& vpRT,
 		                    const std::string& passSuffix);
 
@@ -134,6 +135,7 @@ namespace Snowstorm
 		PresentPass m_PresentPass;
 
 		SpritePass m_SpritePass;
+		PixelUpscalePass m_PixelUpscalePass;
 
 		// The ordered per-viewport effect chain (#120). Built once (BuildViewportEffects); RenderViewport runs
 		// it: for each effect, if ShouldRun, Contribute. Effects are migrated into this list one increment at a
