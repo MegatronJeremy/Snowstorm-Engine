@@ -1,19 +1,16 @@
 #pragma once
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 
 namespace Snowstorm::AssetLoadRule
 {
-	// Each finalize is a staging copy plus a queue wait, so a whole batch in one frame is a ~1 s stall.
-	inline constexpr size_t kMaxMeshFinalizePerFrame = 6;
-	inline constexpr size_t kMaxTextureFinalizePerFrame = 4;
-
-	// Entries finalized this frame; the rest of the batch is re-queued and stays in flight.
-	[[nodiscard]] constexpr size_t FinalizeCount(const size_t batchSize, const size_t budget)
+	// Whether to finalize entry `next` of a batch; the rest is re-queued and stays in flight. The frame's
+	// first entry ignores the budget, so an upload that costs more than the budget still drains.
+	[[nodiscard]] constexpr bool CanFinalizeNext(const size_t next, const size_t batchSize, const size_t doneThisFrame,
+	                                             const double elapsedMs, const double budgetMs)
 	{
-		return std::min(batchSize, budget);
+		return next < batchSize && (doneThisFrame == 0 || elapsedMs < budgetMs);
 	}
 
 	// A failed entry is still drained (it leaves the in-flight set) but never reaches the GPU.

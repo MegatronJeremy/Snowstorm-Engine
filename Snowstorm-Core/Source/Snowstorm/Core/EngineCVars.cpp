@@ -8,6 +8,11 @@
 
 namespace Snowstorm::CVars
 {
+	CVar<float> AssetFinalizeBudgetMs{"assets.finalize.budget_ms", 8.0f,
+	                                  "Milliseconds per frame the main thread may spend uploading async-loaded "
+	                                  "meshes and textures to the GPU. At least one upload runs per frame, so a "
+	                                  "single large asset can exceed it and 0 means one per frame."};
+
 	CVar<bool> CompressTextures{"cook.textures.compress", true,
 	                            "Block-compress cooked textures, by the role each is used in: BC1 opaque, "
 	                            "BC3 with alpha, BC5 for tangent-space normals. Measured on Sponza: cache "

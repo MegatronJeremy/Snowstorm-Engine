@@ -954,7 +954,7 @@ namespace Snowstorm
 					                                    {
 						                                    if (o.Type == MaterialOverrideType::Texture && o.Name == "AlbedoTexture" && o.Texture.Value() != 0)
 						                                    {
-							                                    if (const Ref<TextureView> view = assets.GetTextureView(o.Texture))
+							                                    if (const Ref<TextureView> view = assets.GetTextureViewAsync(o.Texture))
 							                                    {
 								                                    albedoIndex = view->GetGlobalBindlessIndex();
 							                                    }
