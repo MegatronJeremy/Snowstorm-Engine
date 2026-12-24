@@ -158,7 +158,14 @@ namespace Snowstorm
 		const MaterialLoader loader = [&assetDir](const AssetMetadata& meta, MaterialAsset& out)
 		{
 			const std::filesystem::path file = ResolveProjectAssetPath(assetDir, meta.Path);
-			return !file.empty() && MaterialAssetIO::Load(file, out);
+			try
+			{
+				return !file.empty() && MaterialAssetIO::Load(file, out);
+			}
+			catch (const nlohmann::json::exception&)
+			{
+				return false; // Load throws on malformed JSON
+			}
 		};
 
 		for (const auto& scenePath : scenes)
