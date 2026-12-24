@@ -1,6 +1,10 @@
 #include "Snowstorm/Assets/ReferenceClosure.hpp"
 
+#include "Snowstorm/Assets/MaterialAssetIO.hpp"
+
 #include <algorithm>
+#include <fstream>
+#include <string_view>
 #include <nlohmann/json.hpp>
 
 namespace Snowstorm
@@ -129,5 +133,105 @@ namespace Snowstorm
 				}
 			}
 		}
+	}
+
+	std::filesystem::path ResolveProjectAssetPath(const std::filesystem::path& assetDir, const std::filesystem::path& path)
+	{
+		if (path.is_absolute())
+			return path;
+
+		const std::string s = path.generic_string();
+		constexpr std::string_view kGame = "/Game/";
+		if (s.starts_with(kGame))
+			return assetDir / s.substr(kGame.size());
+		if (s.starts_with("/"))
+			return {};
+		return assetDir.parent_path() / path;
+	}
+
+	bool ComputeProjectClosure(const std::filesystem::path& assetDir, const std::filesystem::path& registryFile, const std::vector<std::filesystem::path>& scenes, ReferenceClosure& closure)
+	{
+		AssetRegistry registry;
+		if (!registry.LoadFromFile(registryFile))
+			return false;
+
+		const MaterialLoader loader = [&assetDir](const AssetMetadata& meta, MaterialAsset& out)
+		{
+			const std::filesystem::path file = ResolveProjectAssetPath(assetDir, meta.Path);
+			return !file.empty() && MaterialAssetIO::Load(file, out);
+		};
+
+		for (const auto& scenePath : scenes)
+		{
+			std::ifstream in(scenePath);
+			nlohmann::json scene = in.is_open() ? nlohmann::json::parse(in, nullptr, false) : nlohmann::json(nlohmann::json::value_t::discarded);
+			if (scene.is_discarded())
+			{
+				closure.Unresolved.push_back("scene " + scenePath.generic_string() + " could not be read or parsed");
+				continue;
+			}
+			AddSceneToClosure(scene, registry, loader, closure);
+		}
+		return true;
+	}
+
+	std::string FormatClosureReport(const ReferenceClosure& closure, const AssetRegistry& registry)
+	{
+		auto pathOf = [&registry](const uint64_t handle)
+		{
+			const AssetMetadata* meta = registry.GetMetadata(AssetHandle(handle));
+			return meta ? meta->Path.generic_string() : std::string("<unregistered " + std::to_string(handle) + ">");
+		};
+		auto roleName = [](const TextureRole role)
+		{
+			switch (role)
+			{
+			case TextureRole::Albedo:
+				return "albedo";
+			case TextureRole::Normal:
+				return "normal";
+			case TextureRole::Mask:
+				return "mask";
+			case TextureRole::Sprite:
+				return "sprite";
+			default:
+				return "unknown";
+			}
+		};
+
+		std::string out;
+		out += "meshes " + std::to_string(closure.Meshes.size()) + "\n";
+		out += "materials " + std::to_string(closure.Materials.size()) + "\n";
+		out += "textures " + std::to_string(closure.Textures.size()) + "\n";
+		out += "audio " + std::to_string(closure.Audio.size()) + "\n";
+		out += "shaders " + std::to_string(closure.Shaders.size()) + "\n";
+		out += "unresolved " + std::to_string(closure.Unresolved.size()) + "\n";
+
+		auto section = [&](const char* title, const std::set<uint64_t>& handles, const auto& suffix)
+		{
+			std::vector<std::string> lines;
+			for (const uint64_t h : handles)
+				lines.push_back(pathOf(h) + suffix(h));
+			std::ranges::sort(lines);
+			for (const auto& line : lines)
+				out += std::string(title) + " " + line + "\n";
+		};
+		const auto none = [](uint64_t)
+		{ return std::string(); };
+		section("mesh", closure.Meshes, none);
+		section("material", closure.Materials, none);
+		section("texture", closure.Textures, [&](const uint64_t h)
+		        {
+			        const auto it = closure.TextureRoles.find(h);
+			        std::string tag = std::string(" [") + roleName(it == closure.TextureRoles.end() ? TextureRole::Unknown : it->second);
+			        if (closure.SpriteTextures.contains(h))
+				        tag += ",sprite";
+			        return tag + "]"; });
+		section("audio", closure.Audio, none);
+		for (const auto& shader : closure.Shaders)
+			out += "shader " + shader + "\n";
+		for (const auto& u : closure.Unresolved)
+			out += "unresolved: " + u + "\n";
+		return out;
 	}
 }

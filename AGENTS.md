@@ -1134,6 +1134,10 @@ declared reader still orders after the writer; the ordering of an undeclared bin
 draw in `Forward`) still rests on graphics passes keeping their order. `RenderGraphScheduleTests` pin the
 edge; the transition itself has not run on a GPU.
 
+## Reference closure
+
+`Assets/ReferenceClosure.hpp` computes what a set of scenes reaches (#354): meshes, materials, textures with the role they cook as, audio and fragment shaders. A handle is any decimal string in the scene JSON that the registry knows, so a new component with an asset handle needs no table edit. `ComputeProjectClosure(assetDir, registryFile, scenes, closure)` runs it over a project on disk with no device and no active `Project` (`/Game/x` resolves to `<assetDir>/x`); a scene or material that cannot be read lands in `Unresolved`. `FormatClosureReport` prints a sorted, diffable listing. `ReferenceClosureTests` pin Sandbox's Sponza closure (25 meshes, 25 materials). Not yet wired into a tool: the `Tools/AssetCook` CLI, the CPU producers and the stage step are later PRs of the #354 plan. Built and run only by CI.
+
 ## Staging a runnable build
 
 `cmake --build build --config Debug --target stage` produces `build/stage/<config>/`: a directory the
@@ -1739,3 +1743,21 @@ The deeper fix for "I couldn't verify without the user" is to make state inspect
 - **Treat "I had to add a temporary on-screen probe" as a missing feature.** It usually means that
   state should be permanently visible (a debug overlay / stats panel / CVar dump). Consider promoting
   the probe into a real, toggleable diagnostic instead of deleting it.
+
+## Settled questions
+
+Open questions live in GitHub issues. These were investigated and turned out false, recorded here so
+they are not raised again.
+
+- Reflections.world (#282) did not regress in the 2026-10-15/16 window. Its IBL disk cache had been
+  written all zero by a readback that was mapped before its fence retired, and every later run loaded
+  it. #535 fixed the race and makes `IBLCacheIO` refuse an all-zero file.
+- The jitter sign (#439) is not wrong. GI, AO and reflections render with the jittered
+  view-projection and are sampled at plain screen UV, so no compensation is applied. `FrameCB.JitterUv`
+  is written and read by no shader. Only the old comments claimed otherwise.
+- `render.pathtrace.validreflection` (#371) does not brighten the path tracer. An A/B that showed a
+  1.2-1.4x gain ran its first arm right after a build that changed `PathTrace.comp`, so the compile
+  landed inside the capture window. With a warm cache the means agree to 1.0000. Before #542 any capture
+  taken straight after a shader change could do this.
+- Editor Play Standalone (#281) works on master. The likely earlier cause, the Runtime booting without
+  `--startup.project`, was fixed by #280.
