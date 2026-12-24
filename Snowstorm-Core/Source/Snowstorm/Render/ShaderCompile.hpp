@@ -99,6 +99,15 @@ namespace Snowstorm
 		return {L"cs_6_5", "v5_vulkan1.2_dxlayout_Zpr_preservebind_cs65"};
 	}
 
+	// 'Mesh.vert.hlsl' is "vert", 'X.frag.hlsl' is "frag", anything else is "comp".
+	[[nodiscard]] inline std::string ShaderStageName(const std::filesystem::path& source)
+	{
+		const std::string stage = source.stem().extension().string();
+		if (stage == ".vert")
+			return "vert";
+		return stage == ".frag" ? "frag" : "comp";
+	}
+
 	// Text mode, so the runtime and the cook hash the same characters whatever the checkout's line endings.
 	[[nodiscard]] inline std::string ReadShaderText(const std::filesystem::path& p)
 	{
