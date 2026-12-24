@@ -152,6 +152,21 @@ TEST_CASE("A shared material is walked once and a failed load is reported", "[re
 	CHECK(c.Unresolved[0].find("gone.ssmat") != std::string::npos);
 }
 
+TEST_CASE("A material naming an unregistered texture is reported once", "[referenceclosure]")
+{
+	Fixture f;
+	MaterialAsset mat;
+	mat.AlbedoTexture = AssetHandle(1234);
+	mat.EmissiveTexture = AssetHandle(1234);
+	const AssetHandle matH = f.AddMaterial("/Game/m/dangling.ssmat", mat);
+
+	const auto c = f.Walk(Scene(R"({"Snowstorm::MaterialComponent":{"$asset":")" + matH.ToString() + R"("}})"));
+
+	REQUIRE(c.Unresolved.size() == 1);
+	CHECK(c.Unresolved[0].find("dangling.ssmat") != std::string::npos);
+	CHECK(c.Unresolved[0].find("1234") != std::string::npos);
+}
+
 TEST_CASE("Closures accumulate across scenes without duplicates", "[referenceclosure]")
 {
 	Fixture f;
