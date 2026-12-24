@@ -1127,6 +1127,10 @@ declared reader still orders after the writer; the ordering of an undeclared bin
 draw in `Forward`) still rests on graphics passes keeping their order. `RenderGraphScheduleTests` pin the
 edge; the transition itself has not run on a GPU.
 
+## Reference closure
+
+`Assets/ReferenceClosure.hpp` computes what a set of scenes reaches (#354): meshes, materials, textures with the role they cook as, audio and fragment shaders. A handle is any decimal string in the scene JSON that the registry knows, so a new component with an asset handle needs no table edit. `ComputeProjectClosure(assetDir, registryFile, scenes, closure)` runs it over a project on disk with no device and no active `Project` (`/Game/x` resolves to `<assetDir>/x`); a scene or material that cannot be read lands in `Unresolved`. `FormatClosureReport` prints a sorted, diffable listing. `ReferenceClosureTests` pin Sandbox's Sponza closure (25 meshes, 25 materials). Not yet wired into a tool: the `Tools/AssetCook` CLI, the CPU producers and the stage step are later PRs of the #354 plan. Built and run only by CI.
+
 ## Staging a runnable build
 
 `cmake --build build --config Debug --target stage` produces `build/stage/<config>/`: a directory the
