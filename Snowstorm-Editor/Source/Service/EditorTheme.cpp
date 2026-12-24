@@ -117,9 +117,9 @@ namespace Snowstorm::EditorTheme
 
 		c[ImGuiCol_Tab] = Panel;
 		c[ImGuiCol_TabHovered] = HoverBg;
-		c[ImGuiCol_TabActive] = ActiveBg;
-		c[ImGuiCol_TabUnfocused] = Black;
-		c[ImGuiCol_TabUnfocusedActive] = Panel;
+		c[ImGuiCol_TabSelected] = ActiveBg;
+		c[ImGuiCol_TabDimmed] = Black;
+		c[ImGuiCol_TabDimmedSelected] = Panel;
 
 		c[ImGuiCol_PlotLines] = Green;
 		c[ImGuiCol_PlotLinesHovered] = Magenta;
