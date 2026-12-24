@@ -1297,7 +1297,7 @@ A permutation swap is tracked by `LitSwapState` (`Systems/ShaderReloadRule.hpp`,
 
 ## Loading status
 
-`Systems/LoadingStatus.hpp` (`MakeLoadingStatus`, `LoadingStatusTests`) turns the shader and asset pending counts and their high-water totals into the bars an overlay draws, shaders first; the editor's `LoadingOverlaySystem` draws it. `SceneReadiness::BecameReady()` is true on the one `Update` that turned the scene ready, and `GameLayer` logs `Scene ready` on it, so a Runtime smoke log shows it once per settle. The Runtime still draws no overlay: it has no ImGui backend, so a shipped game's overlay needs its own draw path (#84). Not run on a GPU.
+`Systems/LoadingStatus.hpp` (`MakeLoadingStatus`, `LoadingStatusTests`) turns the shader and asset pending counts and their high-water totals into the bars an overlay draws, shaders first; the editor's `LoadingOverlaySystem` draws it. `SceneReadiness::BecameReady()` is true on the one `Update` that turned the scene ready, and `GameLayer` logs `Scene ready` on it, so a Runtime smoke log shows it once per settle. Ready means nothing is pending, so a failed load or compile also counts as settled; `AssetManagerSingleton::UnsettledReason` is the check for textures still on the placeholder. The Runtime still draws no overlay: it has no ImGui backend, so a shipped game's overlay needs its own draw path (#84). Not run on a GPU.
 
 ## IBL invalidation
 

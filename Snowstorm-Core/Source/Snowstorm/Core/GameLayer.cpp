@@ -285,7 +285,7 @@ namespace Snowstorm
 		    Application::Get().GetServiceManager().GetService<ShaderLibrary>().PendingCompileCount());
 		if (m_Readiness.BecameReady())
 		{
-			SS_CORE_INFO("Scene ready: assets resident and shaders compiled.");
+			SS_CORE_INFO("Scene ready: no asset loads or shader compiles pending.");
 		}
 
 		if (m_Cooking)
