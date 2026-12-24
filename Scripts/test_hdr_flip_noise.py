@@ -47,6 +47,21 @@ def test_missing_reference_fails(tmp_path):
     assert hfn.main(["--ref", str(tmp_path / "nope"), "--runs", str(tmp_path / "a"), str(tmp_path / "b")]) == 1
 
 
+@pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+def test_non_finite_score_writes_no_spread(tmp_path, monkeypatch, bad):
+    for name in ("ref", "a", "b", "c"):
+        np.save(tmp_path / f"{name}_hdr.npy", np.ones((8, 8, 4), dtype=np.float32))
+    scores = iter([0.1, bad, 0.1])
+    real = hfn.load_quality_bench()
+    real.load_hdr = lambda base: np.ones((8, 8, 4), dtype=np.float32)
+    real.flip_hdr = lambda a, b: (next(scores), {}, 0)
+    monkeypatch.setattr(hfn, "load_quality_bench", lambda: real)
+    out = tmp_path / "s.json"
+    runs = [str(tmp_path / n) for n in ("a", "b", "c")]
+    assert hfn.main(["--ref", str(tmp_path / "ref"), "--runs", *runs, "--json", str(out)]) == 2
+    assert not out.exists()
+
+
 def test_end_to_end_spread(tmp_path):
     pytest.importorskip("flip_evaluator")
     rng = np.random.default_rng(1)

@@ -7,13 +7,15 @@ this spread would rule on a difference the measurement cannot resolve, so the sp
 HDR-FLIP threshold. Reports only; it picks no threshold and writes no baseline.
 
 Captures are given as the base path of the engine's output, i.e. the file without the `_hdr.npy` suffix
-(`<base>_hdr.npy` must exist). Needs flip-evaluator; exits 2 when it is missing or fewer than 2 repeats load.
+(`<base>_hdr.npy` must exist). Needs flip-evaluator; exits 2 when it is missing, fewer than 2 repeats load or a
+score is not finite.
 
   py Scripts/hdr-flip-noise.py --ref tmp/atrium_pt --runs tmp/r1/atrium_rtgi tmp/r2/atrium_rtgi tmp/r3/atrium_rtgi
 """
 import argparse
 import importlib.util
 import json
+import math
 import statistics
 import sys
 from pathlib import Path
@@ -73,6 +75,9 @@ def main(argv=None):
         print(f"  {run}: HDR-FLIP={r[0]:.5f}")
     if len(scores) < 2:
         print("SKIP: need at least 2 scored repeats to measure a spread")
+        return 2
+    if not all(math.isfinite(v) for v in scores):
+        print("SKIP: non-finite HDR-FLIP score, no spread measured or written")
         return 2
     s = spread_stats(scores)
     print(f"HDR-FLIP over {s['n']} repeats: mean {s['mean']:.5f}, stdev {s['stdev']:.5f}, "
