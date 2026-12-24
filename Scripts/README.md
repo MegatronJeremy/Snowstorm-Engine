@@ -442,6 +442,21 @@ clang-tidy is the one Visual Studio ships with its C++ Clang tools (`VC/Tools/Ll
 
 Exit 2 means it did not measure everything: no Visual Studio or clang-tidy, a failed configure, or a parse error inside the repository's own code. Errors inside third-party or MSVC STL headers (clang trips on parts of rttr and glm there) are counted and printed as a note, not a skip, since clang still scores the function bodies around them. Local only: no workflow runs it. `Scripts/test_complexity_check.py` covers the pass/fail rule, the scored paths and the PCH flag stripping.
 
+## Buffer golden compare (AO, reflections, GI)
+
+`Scripts/buffer-diff.py` compares the isolated effect buffers against goldens, since a regression can be invisible in the lit frame and obvious in its buffer. It captures `render.debugview` 2 (raw RT AO), 3 (RT reflections) and 7 (denoised RT GI) in the Runtime at `quality-bench.py`'s three viewpoints. AO is captured at `render.ao.rays` 16, since the raw trace's noise depends on the frame number since launch: this gate does not cover the default ray count.
+
+```
+py Scripts/buffer-diff.py compare golden.npz test_ldr.npy --map error.png   # any two 8-bit images, no GPU
+py Scripts/buffer-diff.py gate                                             # capture and compare all
+py Scripts/buffer-diff.py gate --only ao --viewpoint floor
+py Scripts/buffer-diff.py gate --update-golden                             # after looking at the PNGs
+```
+
+Two tolerances gate each buffer on the absolute per-pixel error (mean over RGB, 0..1): `--global-tol` (0.01) on the whole-image mean and `--local-tol` (0.05) on the worst `--tile` (32 px) block, which catches a hot spot the global mean averages away. FLIP is reported with a magma error map (`Scripts/.buffer-diff/<viewpoint>__<buffer>_flip.png`) but does not gate. Goldens are `Scripts/buffer-golden/<adapter-slug>/<viewpoint>__<buffer>.npz`. A missing golden or an adapter without ray tracing exits 2 (SKIP).
+
+`Scripts/test_buffer_diff.py` covers the script on synthetic images. No buffer has been captured with it on a GPU and no golden is committed, so the default tolerances are unmeasured: set them from repeat captures before relying on a verdict.
+
 ## Image-quality gate vs the path tracer (run after any change to a lighting technique)
 
 `Scripts/quality-bench.py` is the correctness counterpart to perf-bench: perf-bench answers "how
