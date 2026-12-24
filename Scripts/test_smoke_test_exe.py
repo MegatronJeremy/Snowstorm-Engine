@@ -71,7 +71,8 @@ def test_sprite_atlas_target_listed_and_scene_valid():
     assert len([r for r in rects if r[2] > 0 and r[3] > 0]) >= 9
     assert any(r[2] == 0 for r in rects)
     assert any(s["FlipX"] for s in sprites) and any(s["FlipY"] for s in sprites)
-    assert any(r[0] + r[2] == 64 and r[1] + r[3] == 64 for r in rects)
+    assert {s["Texture"] for s in sprites} == {"15489220767351234531"}  # RPGpack_sheet_2X.png
+    assert any(r[0] + r[2] == 2560 and r[1] + r[3] == 1664 for r in rects)
 
 
 if __name__ == "__main__":
