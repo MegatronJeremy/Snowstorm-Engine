@@ -1,12 +1,14 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Snowstorm/Assets/TextureCache.hpp"
+#include "Snowstorm/Render/TextureCook.hpp"
 
 #include <atomic>
 #include <chrono>
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <thread>
 
 using namespace Snowstorm;
 namespace fs = std::filesystem;
@@ -36,12 +38,21 @@ namespace
 		{
 			std::error_code ec;
 			fs::remove_all(Dir, ec);
-			fs::remove(BlobPath(), ec);
-			fs::remove(BlobPath().string() + ".tmp", ec);
+			fs::remove_all(BlobPath(), ec);
 			fs::remove_all(BlobPath().string() + ".tmp", ec);
 		}
 
-		fs::path BlobPath() const { return TextureCacheIO::GetCachePath(Handle, static_cast<TextureRole>(Key.Role)); }
+		fs::path BlobPath() const { return TextureCacheIO::GetCachePath(Handle, Key); }
+
+		// Temp files are named <blob>.<writer>.tmp, so any that survived a Save share the blob's prefix.
+		size_t TempCount() const
+		{
+			const std::string prefix = BlobPath().filename().string() + ".";
+			size_t n = 0;
+			for (const auto& entry : fs::directory_iterator(BlobPath().parent_path()))
+				n += entry.path().filename().string().starts_with(prefix) ? 1 : 0;
+			return n;
+		}
 
 		void WriteSource(const std::string& text) const { std::ofstream(Source, std::ios::binary) << text; }
 
@@ -157,7 +168,7 @@ TEST_CASE("TextureCache: each cook key field mismatch is a miss", "[assets][text
 		TextureCookKey k = f.Key;
 		k.Role = static_cast<uint8_t>(TextureRole::Sprite);
 		CHECK_FALSE(TextureCacheIO::Load(f.Handle, f.Source, k).has_value());
-		CHECK(TextureCacheIO::GetCachePath(f.Handle, TextureRole::Sprite) != f.BlobPath());
+		CHECK(TextureCacheIO::GetCachePath(f.Handle, k) != f.BlobPath());
 	}
 }
 
@@ -252,8 +263,64 @@ TEST_CASE("TextureCache: Save refuses an empty texture", "[assets][texturecache]
 TEST_CASE("TextureCache: Save returns false when the target is unwritable", "[assets][texturecache]")
 {
 	Fixture f;
-	// A directory squatting on the temp name makes the open fail on every platform.
-	fs::create_directories(f.BlobPath().string() + ".tmp");
+	// A non-empty directory squatting on the blob path: it can be neither replaced nor removed.
+	fs::create_directories(f.BlobPath() / "occupied");
 	CHECK_FALSE(TextureCacheIO::Save(f.Handle, f.Source, MakeRgba8(), f.Key));
-	CHECK_FALSE(fs::exists(f.BlobPath()));
+	CHECK(fs::is_directory(f.BlobPath()));
+	CHECK(f.TempCount() == 0);
+}
+
+TEST_CASE("TextureCache: Save does not write through a temp name shared between writers", "[assets][texturecache]")
+{
+	Fixture f;
+	fs::create_directories(f.BlobPath().string() + ".tmp");
+	CHECK(TextureCacheIO::Save(f.Handle, f.Source, MakeRgba8(), f.Key));
+	CHECK(TextureCacheIO::Load(f.Handle, f.Source, f.Key).has_value());
+}
+
+TEST_CASE("TextureCache: concurrent writers of one blob publish a whole blob", "[assets][texturecache]")
+{
+	Fixture f;
+	const CookedTexture a = MakeRgba8();
+	CookedTexture b = a;
+	for (size_t i = 0; i < b.Levels.size(); ++i)
+		b.Levels[i] = Pattern(b.Levels[i].size(), static_cast<uint8_t>(100 + i));
+
+	// A Save may lose the rename to the other writer, so only the published bytes are checked.
+	const auto writeRepeatedly = [&f](const CookedTexture& tex)
+	{
+		for (int i = 0; i < 100; ++i)
+			(void)TextureCacheIO::Save(f.Handle, f.Source, tex, f.Key);
+	};
+	std::thread other(writeRepeatedly, std::cref(b));
+	writeRepeatedly(a);
+	other.join();
+	REQUIRE(TextureCacheIO::Save(f.Handle, f.Source, a, f.Key));
+
+	const auto loaded = TextureCacheIO::Load(f.Handle, f.Source, f.Key);
+	REQUIRE(loaded.has_value());
+	CheckSame(*loaded, a);
+	CHECK(f.TempCount() == 0);
+}
+
+TEST_CASE("TextureCache: the sRGB and linear cooks of an Unknown-role texture keep separate blobs", "[assets][texturecache]")
+{
+	Fixture f;
+	const TextureCookKey srgb{static_cast<uint8_t>(TextureRole::Unknown), static_cast<uint8_t>(MipSpace::SRGB), 0, kTextureEncoderRevision};
+	TextureCookKey linear = srgb;
+	linear.MipSpace = static_cast<uint8_t>(MipSpace::Linear);
+
+	REQUIRE(TextureCacheIO::Save(f.Handle, f.Source, MakeRgba8(), srgb));
+	REQUIRE(TextureCacheIO::Save(f.Handle, f.Source, MakeBc1(), linear));
+
+	const auto loadedSrgb = TextureCacheIO::Load(f.Handle, f.Source, srgb);
+	const auto loadedLinear = TextureCacheIO::Load(f.Handle, f.Source, linear);
+	std::error_code ec;
+	fs::remove(TextureCacheIO::GetCachePath(f.Handle, srgb), ec);
+	fs::remove(TextureCacheIO::GetCachePath(f.Handle, linear), ec);
+
+	REQUIRE(loadedSrgb.has_value());
+	REQUIRE(loadedLinear.has_value());
+	CheckSame(*loadedSrgb, MakeRgba8());
+	CheckSame(*loadedLinear, MakeBc1());
 }

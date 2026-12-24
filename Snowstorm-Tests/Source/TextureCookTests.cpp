@@ -190,9 +190,14 @@ TEST_CASE("Material roles keep mips and follow the compress setting", "[texturec
 TEST_CASE("Sprite blobs live beside the material blob, not over it", "[texturecook]")
 {
 	const AssetHandle handle{1234};
-	CHECK(TextureCacheIO::GetCachePath(handle, TextureRole::Sprite).filename() == "1234.sprite.sstex");
-	CHECK(TextureCacheIO::GetCachePath(handle, TextureRole::Albedo).filename() == "1234.sstex");
-	CHECK(TextureCacheIO::GetCachePath(handle, TextureRole::Unknown) == TextureCacheIO::GetCachePath(handle, TextureRole::Mask));
+	const auto name = [&handle](const TextureRole role, const bool srgb)
+	{ return TextureCacheIO::GetCachePath(handle, PlanTextureCook(role, srgb, false, 0).Key).filename().string(); };
+
+	CHECK(name(TextureRole::Sprite, true) == "1234.sprite.sstex");
+	CHECK(name(TextureRole::Albedo, true) == "1234.sstex");
+	CHECK(name(TextureRole::Mask, false) == "1234.sstex");
+	CHECK(name(TextureRole::Unknown, true) == "1234.sstex");
+	CHECK(name(TextureRole::Unknown, false) == "1234.linear.sstex");
 }
 
 TEST_CASE("Every quality tier cooks under its own cache key", "[texturecook]")
