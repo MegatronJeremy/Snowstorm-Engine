@@ -3,6 +3,7 @@
 #include "Snowstorm/Assets/ReferenceClosure.hpp"
 
 #include <filesystem>
+#include <fstream>
 #include <nlohmann/json.hpp>
 
 using namespace Snowstorm;
@@ -151,6 +152,21 @@ TEST_CASE("A shared material is walked once and a failed load is reported", "[re
 	CHECK(c.Unresolved[0].find("gone.ssmat") != std::string::npos);
 }
 
+TEST_CASE("A material naming an unregistered texture is reported once", "[referenceclosure]")
+{
+	Fixture f;
+	MaterialAsset mat;
+	mat.AlbedoTexture = AssetHandle(1234);
+	mat.EmissiveTexture = AssetHandle(1234);
+	const AssetHandle matH = f.AddMaterial("/Game/m/dangling.ssmat", mat);
+
+	const auto c = f.Walk(Scene(R"({"Snowstorm::MaterialComponent":{"$asset":")" + matH.ToString() + R"("}})"));
+
+	REQUIRE(c.Unresolved.size() == 1);
+	CHECK(c.Unresolved[0].find("dangling.ssmat") != std::string::npos);
+	CHECK(c.Unresolved[0].find("1234") != std::string::npos);
+}
+
 TEST_CASE("Closures accumulate across scenes without duplicates", "[referenceclosure]")
 {
 	Fixture f;
@@ -223,4 +239,20 @@ TEST_CASE("A scene file that does not exist is reported, not skipped", "[referen
 	REQUIRE(ComputeProjectClosure(assets, assets / "AssetRegistry.json", {assets / "scenes/DoesNotExist.world"}, c));
 	REQUIRE(c.Unresolved.size() == 1);
 	CHECK(c.Unresolved[0].find("DoesNotExist.world") != std::string::npos);
+}
+
+TEST_CASE("A material file that is not JSON is reported as unresolved", "[referenceclosure]")
+{
+	const std::filesystem::path assets = std::filesystem::temp_directory_path() / "ss_closure_badmat/assets";
+	std::filesystem::create_directories(assets);
+	std::ofstream(assets / "bad.ssmat") << "{ not json";
+	std::ofstream(assets / "AssetRegistry.json") << R"({"Assets":[{"Handle":"42","Path":"/Game/bad.ssmat","Type":"Material"}]})";
+	std::ofstream(assets / "s.world") << R"({"Entities":[{"Components":{"Snowstorm::MaterialComponent":{"$asset":"42"}}}]})";
+
+	ReferenceClosure c;
+	REQUIRE(ComputeProjectClosure(assets, assets / "AssetRegistry.json", {assets / "s.world"}, c));
+	std::filesystem::remove_all(assets.parent_path());
+
+	REQUIRE(c.Unresolved.size() == 1);
+	CHECK(c.Unresolved[0].find("bad.ssmat") != std::string::npos);
 }
