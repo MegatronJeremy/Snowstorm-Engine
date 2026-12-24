@@ -1128,6 +1128,10 @@ declared reader still orders after the writer; the ordering of an undeclared bin
 draw in `Forward`) still rests on graphics passes keeping their order. `RenderGraphScheduleTests` pin the
 edge; the transition itself has not run on a GPU.
 
+## Reference closure
+
+`Assets/ReferenceClosure.hpp` computes what a set of scenes reaches (#354): meshes, materials, textures with the role they cook as, audio and fragment shaders. A handle is any decimal string in the scene JSON that the registry knows, so a new component with an asset handle needs no table edit. `ComputeProjectClosure(assetDir, registryFile, scenes, closure)` runs it over a project on disk with no device and no active `Project` (`/Game/x` resolves to `<assetDir>/x`); a scene or material that cannot be read lands in `Unresolved`. `FormatClosureReport` prints a sorted, diffable listing. `ReferenceClosureTests` pin Sandbox's Sponza closure (25 meshes, 25 materials). Not yet wired into a tool: the `Tools/AssetCook` CLI, the CPU producers and the stage step are later PRs of the #354 plan. Built and run only by CI.
+
 ## Staging a runnable build
 
 `cmake --build build --config Debug --target stage` produces `build/stage/<config>/`: a directory the
@@ -1246,6 +1250,13 @@ units times the transform's scale; a flip mirrors about `Pivot`. Sprites are unl
 destination alpha kept, since ImGui blends the viewport image by it. `Filter` picks a per-sprite point or linear sampler.
 `OrthographicSize` is the full view height, not the half height.
 
+`Rect` is a texel sub-rectangle (x, y, width, height; origin top-left, the order rows are stored): sprite sheets and tilesets
+(Unity Sprite Editor slices, Bevy `TextureAtlas`). A zero width or height draws the whole texture. `SpriteUvRect`
+(`SpriteBatch.hpp`, `SpriteBatchTests`) clamps it to the texture and maps it to the offset and scale carried in
+`SpriteInstance::UvRect`, which `Sprite.vert` applies to the quad's UV; a rect outside the texture falls back to the whole texture.
+`Size` is not derived from `Rect`, and packing and slicing UI are out of scope. A flip mirrors the quad, so it flips the cell.
+The `Linear` filter samples across the cell edge with no padding, so bleed from neighbouring cells is possible; `Nearest` is exact.
+
 `SpriteResolveSystem` resolves `Texture` to the runtime `View`. With `Texture` at 0 the system leaves `View` alone, which is
 how a game binds a texture it writes; `ResolvedFrom` records which views the system set, so clearing `Texture` drops only
 those. The sprite shaders include no `Engine.hlsli` and keep their resources in set 1, so they never touch the shared sets
@@ -1259,14 +1270,21 @@ and the view sits in its own cache, so a texture used by a sprite and a material
 With one level, a sprite drawn much smaller than its texture aliases; mips and compression per asset wait for `.meta`.
 `cook.assets` walks the registry, which cannot know scene usage, so sprite variants cook on first use.
 
-The editor's Scene view takes the scene's Primary camera's render path and background on open, still flying in perspective
-(#341). `quality.capture` also captures a Canvas2D viewport: `RenderCanvas2D` runs the same capture effect after the `Sprites` pass, with the same settle rule, writing `<path>_ldr.npy` from the present target. `_hdr.npy` is skipped (no linear scene colour; the log says so). Not run on a GPU: that `Sprites.world` captures headlessly and matches a window capture is unconfirmed.
+The editor's Scene view takes the scene's Primary camera's render path and background on open (#341). A Canvas2D scene also
+opens the **2D Scene view** (Unity's Scene-view 2D toggle, Godot's 2D editor): `CameraControllerRuntimeComponent::View2D` on the
+editor camera, flipped by the viewport's "2D" button or the `2` key. `CameraControllerSystem` applies the transition (saving
+the 3D pose and restoring it on the way out), then runs `Execute2D`: orthographic, rotation locked at zero, middle or right drag
+pans, the wheel zooms about the cursor (`ViewportInteractionComponent::CursorUv`), right-held WASD pans, and F / Shift+F frame
+the selected sprite / every sprite (`FrameEditorCamera2D`, `SpriteLocalAABB`). The maths is `Math/Scene2DView.hpp`
+(`Scene2DViewTests`). Opening a non-2D scene leaves the mode and discards the saved pose. Sprites are not pickable by click yet
+and the translate gizmo's behaviour under the ortho camera has not run on a GPU.
+`quality.capture` also captures a Canvas2D viewport: `RenderCanvas2D` runs the same capture effect after the `Sprites` pass, with the same settle rule, writing `<path>_ldr.npy` from the present target. `_hdr.npy` is skipped (no linear scene colour; the log says so). Not run on a GPU: that `Sprites.world` captures headlessly and matches a window capture is unconfirmed.
 
 **Pixel-perfect camera (#340, PR 1).** `CameraComponent::PixelsPerUnit` > 0 on an orthographic `Canvas2D` camera (0, the default, is off) derives the view height from the viewport: `PixelPerfectScale` takes the largest integer at which `ReferenceResolution` fits (an axis of 0 does not constrain; no reference means 1; never below 1), and `PixelPerfectOrthographicSize` makes `OrthographicSize = viewportH / (PixelsPerUnit * scale)`, so one texel spans exactly `scale` screen pixels. The camera translation is snapped to the texel grid (`SnapToTexel`) in `CameraRuntimeUpdateSystem`; rotation is not handled. Unity's Pixel Perfect Camera and Godot's `viewport` stretch mode also render into a reference-size target and letterbox; here the sprites still draw straight at present resolution, so the remainder is stretched, not letterboxed, and sprites keep `Nearest` filtering for the exact mapping. `PixelPerfectTests` cover the math; the system wiring and the shimmer-free pan are unverified on a GPU.
 
 **`Sprites.world` is the testbed**, booted by smoke as `Sprites` (its camera is pixel-perfect at 16 PPU, 320x180 reference): a 64x64 checkerboard magnified with `Nearest` and with
 `Linear`, a layer -1 logo 2 units nearer the camera that still draws under them, two layer 1 logos over them (one `FlipX`,
-tinted at 0.7 alpha), and a rotated layer 1, order 1 checker over the logo it overlaps.
+tinted at 0.7 alpha), and a rotated layer 1, order 1 checker over the logo it overlaps, and `Checker Rect`, the top-left 32x32 texels of the checker at 2x2 units. The `Rect` path (shader UV offset and scale, instance layout) has not run on a GPU.
 
 ## Subgroup size
 
@@ -1295,6 +1313,10 @@ than 5%, or when the sun appears or disappears. A re-bake is still the full mono
 A directional light that also has a `RotatorComponent` and a `TransformComponent` is turned by that transform (`LightingSystem`: authored `Direction` rotated by the entity's rotation), so `RotatorSystem` can sweep a sun; every consumer (raster and RT shadows, sky disc, IBL bake via `Lights[0]`) sees the rotated direction. Without a Rotator, `Direction` is used as authored.
 
 **`SunSweep.world` plus `camera-paths/sun-sweep.json` is the repro for #149's re-bake.** An open ground plane with six columns and three crates under the Sponza procedural sky, and one shadow-casting sun (`Direction` -x, slightly down) rotating about Z at 6 deg/s: dusk to noon in 15 s, setting after 30 s. At the default 2 degree quantum that is about three re-bakes a second, each a full monolithic bake with a `WaitIdle`, so frame-time spikes at that cadence are the symptom. The route is a 15 s lateral pass 4 m in front of the props at 1 m/s. Run with `--startup.scene=Projects/Sandbox/assets/scenes/SunSweep.world --camera.path --camera.path.file=Projects/Sandbox/assets/camera-paths/sun-sweep.json`, and compare `--render.ibl.sun_quantum_deg=10`. No baselines, and it has not been rendered or run on a GPU, and neither has the Rotator-driven sun path.
+
+## Device capability dump
+
+`vulkan.caps` (+ `vulkan.caps.path`) logs and writes what the driver advertises for `VK_KHR_cooperative_matrix` (every M/N/K, type and scope shape), shader float16/int8 and subgroup size control (`VulkanDeviceCaps`). It queries the physical device without enabling any extension, so it describes the adapter, not the engine's choices. `py Scripts/vulkan-caps.py --gpu <name>` runs it per adapter and prints the table; `Scripts/test_vulkan_caps.py` covers the formatting. Unrun on a GPU as of its PR, and no engine path uses cooperative matrix.
 
 ## Console variables (CVars)
 
