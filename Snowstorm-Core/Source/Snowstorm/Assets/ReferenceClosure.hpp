@@ -28,8 +28,9 @@ namespace Snowstorm
 		// A texture whose users disagree is Unknown.
 		std::map<uint64_t, TextureRole> TextureRoles;
 
-		// Scene handles that name nothing in the registry, or a material that failed to load. Reported, never
-		// dropped silently: a cook that skips them ships a package that fails at runtime.
+		// An unreadable scene or material, or a material naming an unregistered texture. Reported, never dropped
+		// silently: a cook that skips them ships a package that fails at runtime. An unregistered number in a
+		// scene is not listed, since it cannot be told from an entity id.
 		std::vector<std::string> Unresolved;
 	};
 
