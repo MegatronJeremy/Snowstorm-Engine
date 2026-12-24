@@ -9,6 +9,8 @@ build-*/
 Vendor/Binaries
 vcpkg/
 Engine/cache
+# Cooked shader store (Scripts/cook-shaders.py --store).
+Engine/cooked/
 # Cached PT references for the image-quality gate (per-machine, regenerated on demand). See Scripts/quality-bench.py.
 Scripts/.quality-ref-cache/
 Scripts/.quality-motion-tmp/

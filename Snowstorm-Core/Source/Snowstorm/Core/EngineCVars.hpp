@@ -232,6 +232,7 @@ namespace Snowstorm::CVars
 	// -fspv-debug even here (dxc 1.9 crash on -fspv-debug + inline ray query).
 	extern CVar<bool> ShadersDebug;
 	extern CVar<int> ShadersOpt;
+	extern CVar<bool> ShadersCookedStrict;
 	extern CVar<bool> Fp16;
 	// Compute workgroup side (square tile) per pass family; see Render/WorkgroupSize.hpp. Startup-only.
 	extern CVar<int> WgAo;
