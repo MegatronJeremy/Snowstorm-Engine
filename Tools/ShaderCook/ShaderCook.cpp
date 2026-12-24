@@ -179,6 +179,34 @@ namespace
 		return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 	}
 
+	void ClearStore(const fs::path& store)
+	{
+		fs::create_directories(store);
+		fs::remove(store / "shaders.manifest.json");
+		for (const auto& e : fs::directory_iterator(store))
+			if (e.path().extension() == ".spv")
+				fs::remove(e.path());
+	}
+
+	// Runs one compile into `tmp` and files the result under its content name, which is returned. Empty on
+	// failure, with the dxc output in `log`.
+	std::string CompileBlob(const std::wstring& cmd, const fs::path& tmp, const fs::path& store, std::string& log)
+	{
+#ifdef _WIN32
+		fs::remove(tmp);
+		if (RunDxc(cmd, log) != 0 || !fs::exists(tmp))
+			return {};
+		const std::string spirv = ReadBytes(tmp);
+		std::string blob = ShaderBlobName(spirv.data(), spirv.size());
+		if (!fs::exists(store / blob))
+			fs::rename(tmp, store / blob);
+		fs::remove(tmp);
+		return blob;
+#else
+		return {};
+#endif
+	}
+
 	// Cooks the runtime store: content-addressed blobs plus shaders.manifest.json. The manifest is written
 	// only when every request compiled.
 	int CookStore(const fs::path& dxc, const fs::path& shaders, const fs::path& store,
@@ -188,13 +216,7 @@ namespace
 		const fs::path manifestPath = store / "shaders.manifest.json";
 		const fs::path tmp = store / "cooking.tmp";
 		if (!dryRun)
-		{
-			fs::create_directories(store);
-			fs::remove(manifestPath);
-			for (const auto& e : fs::directory_iterator(store))
-				if (e.path().extension() == ".spv")
-					fs::remove(e.path());
-		}
+			ClearStore(store);
 
 		CookedShaderManifest manifest;
 		manifest.dxcId = ShaderDxcId(dxc);
@@ -232,38 +254,28 @@ namespace
 					manifest.entries.push_back(std::move(entry));
 					continue;
 				}
-#ifdef _WIN32
-				fs::remove(tmp);
 				std::string log;
-				if (RunDxc(cmd, log) != 0 || !fs::exists(tmp))
+				entry.blob = CompileBlob(cmd, tmp, store, log);
+				if (entry.blob.empty())
 				{
 					++fail;
 					std::cout << "  FAIL " << entry.source << " [" << capability << "]: " << log.substr(0, 400) << "\n";
 					continue;
 				}
-				const std::string spirv = ReadBytes(tmp);
-				entry.blob = ShaderBlobName(spirv.data(), spirv.size());
-				if (!fs::exists(store / entry.blob))
-					fs::rename(tmp, store / entry.blob);
 				manifest.entries.push_back(std::move(entry));
-#endif
 			}
 		}
 
 		const size_t cooked = manifest.entries.size();
-		if (!dryRun)
+		if (!dryRun && !fail)
 		{
-			fs::remove(tmp);
-			if (!fail)
+			SortCookedShaderEntries(manifest);
+			std::ofstream out(manifestPath, std::ios::binary | std::ios::trunc);
+			out << CookedManifestToJson(manifest);
+			if (!out)
 			{
-				SortCookedShaderEntries(manifest);
-				std::ofstream out(manifestPath, std::ios::binary | std::ios::trunc);
-				out << CookedManifestToJson(manifest);
-				if (!out)
-				{
-					std::cout << "FAIL: could not write " << manifestPath.string() << "\n";
-					return 1;
-				}
+				std::cout << "FAIL: could not write " << manifestPath.string() << "\n";
+				return 1;
 			}
 		}
 		std::cout << (dryRun ? "planned " : "cooked ") << cooked << " ok, " << fail << " failed -> " << store.string() << "\n";
