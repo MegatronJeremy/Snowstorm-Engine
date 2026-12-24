@@ -444,7 +444,7 @@ Exit 2 means it did not measure everything: no Visual Studio or clang-tidy, a fa
 
 ## Buffer golden compare (AO, reflections, GI)
 
-`Scripts/buffer-diff.py` compares the isolated effect buffers against goldens, since a regression can be invisible in the lit frame and obvious in its buffer. It captures `render.debugview` 2 (raw RT AO), 3 (RT reflections) and 7 (denoised RT GI) in the Runtime at `quality-bench.py`'s three viewpoints.
+`Scripts/buffer-diff.py` compares the isolated effect buffers against goldens, since a regression can be invisible in the lit frame and obvious in its buffer. It captures `render.debugview` 2 (raw RT AO), 3 (RT reflections) and 7 (denoised RT GI) in the Runtime at `quality-bench.py`'s three viewpoints. AO is captured at `render.ao.rays` 16, since the raw trace's noise depends on the frame number since launch: this gate does not cover the default ray count.
 
 ```
 py Scripts/buffer-diff.py compare golden.npz test_ldr.npy --map error.png   # any two 8-bit images, no GPU

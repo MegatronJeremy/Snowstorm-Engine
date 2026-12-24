@@ -33,7 +33,9 @@ MAX_FRAMES = 200  # capture offset from steady state, as quality-bench's real-ti
 
 # render.debugview shows the buffer itself. Each needs its effect on, or the view falls back to the lit frame.
 BUFFERS = {
-    "ao": {"SS_RENDER_AO_MODE": "2", "SS_RENDER_DEBUGVIEW": "2"},
+    # View 2 is the raw trace, whose noise rotates with the frame number since launch. 16 rays (the maximum)
+    # keep that difference between two launches under the tolerances.
+    "ao": {"SS_RENDER_AO_MODE": "2", "SS_RENDER_DEBUGVIEW": "2", "SS_RENDER_AO_RAYS": "16"},
     "refl": {"SS_RENDER_REFLECTIONS_MODE": "2", "SS_RENDER_DEBUGVIEW": "3"},
     # 7 is the denoised GI. View 6 is the raw 1-ray buffer, whose noise a tile tolerance would pick up.
     "gi": {"SS_RENDER_GI_MODE": "2", "SS_RENDER_DEBUGVIEW": "7"},
@@ -96,6 +98,8 @@ def flip_map(golden, test):
 
 def check(label, golden, test, args, map_path):
     """Compare one pair, print the numbers, write the error map. True when both tolerances hold."""
+    if map_path:
+        Path(map_path).unlink(missing_ok=True)  # a map from an earlier run would pass for this one
     if golden.shape != test.shape:
         print(f"  {label}: FAIL size {test.shape} != golden {golden.shape}")
         return False

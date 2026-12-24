@@ -25,13 +25,23 @@ def test_identical_images_have_zero_error():
     assert s["global"] == 0.0 and s["local"] == 0.0
 
 
-def test_hot_spot_passes_global_and_fails_local():
-    test = _grey().astype(float)
-    test[32:64, 64:96] += 100
-    s = bd.diff_stats(_grey().astype(float), test, 32)
-    assert s["global"] < bd.DEFAULT_GLOBAL_TOL * 5
-    assert s["local"] == pytest.approx(100 / 255)
+def test_hot_spot_passes_global_and_fails_local(tmp_path):
+    test = _grey()
+    test[32:64, 64:96] += 20
+    s = bd.diff_stats(_grey().astype(float), test.astype(float), 32)
+    assert s["global"] <= bd.DEFAULT_GLOBAL_TOL
+    assert s["local"] > bd.DEFAULT_LOCAL_TOL
+    assert s["local"] == pytest.approx(20 / 255)
     assert s["tile_xy"] == (64, 32)
+    assert bd.main(["compare", _save(tmp_path / "g.npy", _grey()), _save(tmp_path / "t.npy", test)]) == 1
+
+
+def test_a_stale_error_map_is_removed(tmp_path):
+    stale = tmp_path / "error.png"
+    stale.write_bytes(b"old")
+    golden = _save(tmp_path / "g.npy", _grey())
+    assert bd.main(["compare", golden, _save(tmp_path / "small.npy", _grey(h=48)), "--map", str(stale)]) == 1
+    assert not stale.exists()
 
 
 def test_edge_tiles_average_only_their_own_pixels():
@@ -92,6 +102,7 @@ def test_gate_skips_without_golden_then_passes_and_fails(monkeypatch, tmp_path):
     seen = _fake_capture(monkeypatch, tmp_path, image)
     assert bd.main(["gate", "--viewpoint", "atrium"]) == 2
     assert [e["SS_RENDER_DEBUGVIEW"] for e in seen] == ["2", "3", "7"]
+    assert seen[0]["SS_RENDER_AO_RAYS"] == "16"
     assert bd.main(["gate", "--viewpoint", "atrium", "--update-golden"]) == 0
     assert bd.main(["gate", "--viewpoint", "atrium"]) == 0
     image[:32, :32] = 0
