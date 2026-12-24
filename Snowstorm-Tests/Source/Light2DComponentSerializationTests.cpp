@@ -13,7 +13,7 @@ using namespace Snowstorm;
 TEST_CASE("Light2DComponent round-trips every reflected property", "[serialize][light2d]")
 {
 	World world;
-	Entity e = world.CreateEntityWithUUID(UUID{1}, "Light");
+	Entity e = world.CreateEntityWithUUID(Snowstorm::UUID{1}, "Light");
 	auto& l = e.AddComponent<Light2DComponent>();
 	l.Type = Light2DType::Global;
 	l.Color = {0.25f, 0.5f, 0.75f};
@@ -23,7 +23,7 @@ TEST_CASE("Light2DComponent round-trips every reflected property", "[serialize][
 
 	World loaded;
 	REQUIRE(SceneSerializer::DeserializeFromString(loaded, SceneSerializer::SerializeToString(world)));
-	const Entity r = loaded.FindEntityByUUID(UUID{1});
+	const Entity r = loaded.FindEntityByUUID(Snowstorm::UUID{1});
 	REQUIRE(r);
 	REQUIRE(r.HasComponent<Light2DComponent>());
 	const auto& g = r.GetComponent<Light2DComponent>();
