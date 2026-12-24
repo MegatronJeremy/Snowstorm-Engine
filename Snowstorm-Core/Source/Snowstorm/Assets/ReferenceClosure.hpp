@@ -6,6 +6,7 @@
 #include <functional>
 #include <map>
 #include <nlohmann/json_fwd.hpp>
+#include <filesystem>
 #include <set>
 #include <string>
 #include <vector>
@@ -41,4 +42,17 @@ namespace Snowstorm
 	// property list has no type column, and a registered 64-bit random id cannot collide with an entity UUID
 	// in practice. The registry row, not the property name, decides the asset's type. Does not touch disk.
 	void AddSceneToClosure(const nlohmann::json& scene, const AssetRegistry& registry, const MaterialLoader& loadMaterial, ReferenceClosure& closure);
+
+	// A project on disk, resolved without an active Project or a device: `/Game/x` is `<assetDir>/x`, a bare
+	// path is project-relative (`<assetDir>/..`), any other mount resolves to nothing.
+	[[nodiscard]] std::filesystem::path ResolveProjectAssetPath(const std::filesystem::path& assetDir, const std::filesystem::path& path);
+
+	// Loads the registry and every scene file, loading materials through MaterialAssetIO. A registry, scene or
+	// material that cannot be read or parsed is added to closure.Unresolved; returns false only when the
+	// registry itself cannot be loaded.
+	bool ComputeProjectClosure(const std::filesystem::path& assetDir, const std::filesystem::path& registryFile, const std::vector<std::filesystem::path>& scenes, ReferenceClosure& closure);
+
+	// Deterministic text listing: a count per type, then one line per reached asset (registry path, texture
+	// role) sorted by path, then Unresolved. Meant to be diffed.
+	[[nodiscard]] std::string FormatClosureReport(const ReferenceClosure& closure, const AssetRegistry& registry);
 }
