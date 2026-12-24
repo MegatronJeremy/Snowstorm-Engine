@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace Snowstorm::Neural
@@ -197,5 +198,27 @@ namespace Snowstorm::Neural
 			}
 		}
 		return out;
+	}
+
+	// Widest intermediate and output NeuralConvPair.comp.hlsl holds: MUST match its MAX_PAIR_CHANNELS.
+	inline constexpr uint32_t kMaxFusedPairChannels = 16;
+
+	// First layer of the pair NeuralConvPair runs for this stack, or nothing. The last layer is never part of a
+	// pair: its output feeds the residual add, which `neural.fuse` fuses on its own.
+	inline std::optional<size_t> SelectFusedPair(const std::vector<ConvLayer>& layers)
+	{
+		const auto kernelFits = [](const ConvLayer& l)
+		{ return l.KernelSize == 1 || l.KernelSize == 3; };
+		for (size_t i = 0; i + 2 < layers.size(); ++i)
+		{
+			const ConvLayer& first = layers[i];
+			const ConvLayer& second = layers[i + 1];
+			if (first.OutChannels == second.InChannels && first.OutChannels <= kMaxFusedPairChannels &&
+			    second.OutChannels <= kMaxFusedPairChannels && kernelFits(first) && kernelFits(second))
+			{
+				return i;
+			}
+		}
+		return std::nullopt;
 	}
 }

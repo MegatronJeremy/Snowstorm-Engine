@@ -245,3 +245,26 @@ TEST_CASE("Fused conv pair equals two chained convs", "[neural][conv][fuse]")
 		CHECK(fused1.Data[i] == Approx(chained1.Data[i]));
 	}
 }
+
+TEST_CASE("Fused pair selection takes the first eligible mid-network pair", "[neural][conv][fuse]")
+{
+	const auto layer = [](const uint32_t inC, const uint32_t outC, const uint32_t k = 3)
+	{
+		ConvLayer l;
+		l.InChannels = inC;
+		l.OutChannels = outC;
+		l.KernelSize = k;
+		return l;
+	};
+
+	CHECK(SelectFusedPair({layer(8, 16), layer(16, 16), layer(16, 3)}) == std::optional<size_t>(0));
+	CHECK(SelectFusedPair({layer(8, 32), layer(32, 16), layer(16, 16), layer(16, 3)}) == std::optional<size_t>(1));
+	// The last layer is never fused, so a two-layer stack has no pair.
+	CHECK_FALSE(SelectFusedPair({layer(3, 16), layer(16, 3)}));
+	CHECK_FALSE(SelectFusedPair({}));
+	// Too wide, unsupported kernel, or mismatched widths.
+	CHECK_FALSE(SelectFusedPair({layer(8, 32), layer(32, 16), layer(16, 3)}));
+	CHECK_FALSE(SelectFusedPair({layer(8, 16), layer(16, 32), layer(32, 3)}));
+	CHECK_FALSE(SelectFusedPair({layer(8, 16, 5), layer(16, 16), layer(16, 3)}));
+	CHECK_FALSE(SelectFusedPair({layer(8, 16), layer(8, 16), layer(16, 3)}));
+}
