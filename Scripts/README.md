@@ -15,7 +15,7 @@ becomes a failure instead of blocking), checks the exit code, and scans the log 
 ```
 py Scripts/smoke-test.py                 # 120 frames, 180s timeout/app (Editor 480s: it pays the cold cook), Debug build
 py Scripts/smoke-test.py --frames 300    # longer soak
-py Scripts/smoke-test.py --only Editor   # single target (Editor | Runtime | Pong | Reflections | AlphaBlend | Sprites | SpriteAtlas)
+py Scripts/smoke-test.py --only Editor   # single target (Editor | Runtime | Pong | Reflections | AlphaBlend | Sprites | SpriteAtlas | Emitters)
 py Scripts/smoke-test.py --only Runtime --project Projects/Pong/Pong.ssproj   # boot a non-Sandbox project the way Play Standalone does
 py Scripts/smoke-test.py --warnings-fail # treat [warning] lines as failures too
 py Scripts/smoke-test.py --from-exe-dir  # working directory = the exe's folder, as a double-click launches it
@@ -54,7 +54,7 @@ Set it yourself when debugging validation interactively. GPU resources are also 
 `SetVulkanObjectName` (`VK_EXT_debug_utils`), so validation/RenderDoc report e.g. `Swapchain[0]`
 instead of a raw `VkImage 0x...` handle.
 
-`Reflections` and `AlphaBlend` are the Runtime booted on the testbed scenes of the same names (`AlphaBlend` with `SS_RENDER_TRANSPARENT=1`), so a scene or flag that stops loading fails the gate (#282). A target whose scene file is missing fails before anything launches. `--scene` overrides every target's scene. Neither has run on a GPU yet.
+`Reflections` and `AlphaBlend` are the Runtime booted on the testbed scenes of the same names (`AlphaBlend` with `SS_RENDER_TRANSPARENT=1`), so a scene or flag that stops loading fails the gate (#282). `Emitters` boots `Emitters.world` with the path tracer and emissive NEE on, and only exercises them on a ray-tracing GPU. A target whose scene file is missing fails before anything launches. `--scene` overrides every target's scene. None has run on a GPU yet.
 
 **Headless mode (`SS_HEADLESS=1`, or `--headless` on `smoke-test.py` and `perf-bench.py`) needs no unlocked desktop.** The `headless` CVar creates the GLFW window hidden (ImGui's GLFW backend and input still get a window handle), creates no `VkSurfaceKHR` or swapchain, and makes `VulkanContext` own four offscreen BGRA8 images in the swapchain's place. `BeginFrame` signals the image-available semaphore with an empty submit instead of acquiring, and the end of the frame consumes the render-finished semaphore with an empty wait-only submit instead of presenting. Device and queues, the frame graph, asset streaming and the settle check run as before. Both scripts print `Mode:` as `HEADLESS` or `windowed`. Headless perf numbers skip present, so capture committed perf baselines windowed.
 
@@ -555,6 +555,26 @@ Every run sets `SS_CONFIG_IGNORE=1`, so a capture is code defaults plus the tech
 never this machine's persisted `SnowstormConfig.cfg`. Note that only `all-rt` and the
 three shadow entries override `render.shadows.mode`: every other technique renders with the default
 shadow map, so shadowing is a constant across them rather than something they measure.
+
+### Emissive NEE convergence (`Emitters.world`)
+
+`render.pathtrace.emissivenee` (#154) changes only the path tracer's noise, so NEE on and off must converge to the same image. `Projects/Sandbox/assets/scenes/Emitters.world` is the scene for that check: a closed room with a black sky and no analytic lights, lit only by a ceiling panel, a thin cool wall strip and a small warm cube (different sizes, powers and orientations, one of them a 12-triangle mesh), with a glossy floor and a metal block so both MIS strategies carry weight. Every surface is flat-shaded, so it does not exercise smooth normals.
+
+Build Release, then run both commands from the repo root:
+
+```
+build\Snowstorm-Runtime\Release\Snowstorm-Runtime.exe --config.ignore --startup.scene=Projects/Sandbox/assets/scenes/Emitters.world --render.resolution.width=1920 --render.resolution.height=1080 --render.pathtrace --render.pathtrace.spp=4 --render.pathtrace.bounces=32 --render.pathtrace.clamp=0 --render.pathtrace.weightclamp=0 --quality.capture.frames=2048 --quality.capture.exact --quality.capture.maxframes=8000 --render.pathtrace.emissivenee=0 --quality.capture.path=emitters-nee-off
+build\Snowstorm-Runtime\Release\Snowstorm-Runtime.exe --config.ignore --startup.scene=Projects/Sandbox/assets/scenes/Emitters.world --render.resolution.width=1920 --render.resolution.height=1080 --render.pathtrace --render.pathtrace.spp=4 --render.pathtrace.bounces=32 --render.pathtrace.clamp=0 --render.pathtrace.weightclamp=0 --quality.capture.frames=2048 --quality.capture.exact --quality.capture.maxframes=8000 --render.pathtrace.emissivenee=1 --quality.capture.path=emitters-nee-on
+```
+
+Compare the linear captures (`_hdr.npy`), not the tonemapped ones:
+
+```
+py -c "import numpy as n; a,b=[n.load(f'emitters-nee-{m}_hdr.npy')[...,:3].astype('f8') for m in ('off','on')]; print('mean on/off', b.mean((0,1))/a.mean((0,1))); k=lambda x: x[:x.shape[0]//32*32,:x.shape[1]//32*32].reshape(x.shape[0]//32,32,x.shape[1]//32,32,3).mean((1,3)); print('median 32px block error', n.median(abs(k(b)-k(a))/(k(a)+1e-3)))"
+```
+
+- **Bounces must stay at 32.** At a cap of N, the NEE arm adds light over one more segment at the last bounce (MIS-weighted) than the BSDF-only arm can reach, so a low cap reads as bias. The clamps are 0 because they cut the two arms' samples differently.
+- **Bias does not shrink with samples, noise does.** Pass: the mean ratio is near 1 (1% is a heuristic, not a measured floor) and the block error falls when `--quality.capture.frames` is raised to 8192 (with `--quality.capture.maxframes=20000`). The BSDF-only arm is the noisy one.
 
 ## Image-quality gate UNDER MOTION (run after any change to TAA, a denoiser, or reprojection)
 
