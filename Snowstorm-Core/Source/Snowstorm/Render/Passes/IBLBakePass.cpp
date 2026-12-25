@@ -3,6 +3,7 @@
 #include "Snowstorm/Assets/IBLCache.hpp"
 #include "Snowstorm/Core/Application.hpp"
 #include "Snowstorm/Core/Base.hpp"
+#include "Snowstorm/Core/EngineCVars.hpp"
 #include "Snowstorm/Core/Log.hpp"
 #include "Snowstorm/Render/Buffer.hpp"
 #include "Snowstorm/Render/CommandContext.hpp"
@@ -489,6 +490,11 @@ namespace Snowstorm
 		if (IBLCacheIO::Save(m_PendingEnvHash, ibl))
 		{
 			SS_CORE_INFO("[IBL] wrote map cache (hash={:016x})", m_PendingEnvHash);
+			const uint64_t capBytes = static_cast<uint64_t>(std::max(0, CVars::IBLCacheMaxMB.Get())) << 20;
+			if (const size_t evicted = IBLCacheIO::EvictToCap(capBytes))
+			{
+				SS_CORE_INFO("[IBL] evicted {} cached bake(s) over render.ibl.cache.max_mb", evicted);
+			}
 		}
 	}
 }
