@@ -35,6 +35,17 @@ namespace Snowstorm
 	// the readback was mapped before the GPU wrote it.
 	bool IsAllZero(const CookedIBL& ibl);
 
+	struct IBLCacheEntry
+	{
+		std::filesystem::path Path;
+		uint64_t Bytes = 0;
+		int64_t LastUse = 0; // file mtime, refreshed on every cache hit
+	};
+
+	// Indices into `entries` to delete so the rest fit in capBytes: least recently used first, ties by path so
+	// the choice is deterministic. capBytes == 0 means unbounded and evicts nothing.
+	std::vector<size_t> PlanIBLCacheEviction(const std::vector<IBLCacheEntry>& entries, uint64_t capBytes);
+
 	// Disk cache for baked IBL maps (#34), keyed by the environment hash. Mirrors TextureCacheIO: a versioned
 	// header + length-prefixed payload, atomic temp-then-rename save, validated load. A hit lets IBLBakePass
 	// skip the ~300 ms cold bake (GPU compute + 4 shader compiles) and just upload the cached bytes.
@@ -52,5 +63,9 @@ namespace Snowstorm
 		// Write the cooked maps for envHash. Atomic (temp + rename). Returns false on any I/O failure (the bake
 		// already succeeded on GPU, so a save failure just means no speedup next run — never fatal).
 		static bool Save(uint64_t envHash, const CookedIBL& ibl);
+
+		// Deletes least recently used .ssibl files until the directory fits capBytes (0 = unbounded). Returns the
+		// number removed. Load deletes a file it rejects and refreshes the mtime of one it serves.
+		static size_t EvictToCap(uint64_t capBytes);
 	};
 }
