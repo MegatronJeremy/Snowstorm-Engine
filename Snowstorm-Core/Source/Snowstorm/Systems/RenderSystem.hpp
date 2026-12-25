@@ -131,6 +131,9 @@ namespace Snowstorm
 		// Runtime present pass (#4): composes the primary viewport's final image onto the swapchain when
 		// there's no ImGui backend (the editor composes via its ImGui pass instead). Owned here like the
 		// other shared passes; unused in the editor.
+		// Hands the present pass this frame's loading bars (#84). The editor draws its own with ImGui.
+		void UpdateLoadingBars();
+
 		PresentPass m_PresentPass;
 
 		SpritePass m_SpritePass;

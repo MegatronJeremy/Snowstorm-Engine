@@ -5,6 +5,7 @@
 #include "Snowstorm/Render/Pipeline.hpp"
 #include "Snowstorm/Render/Sampler.hpp"
 #include "Snowstorm/Render/Texture.hpp"
+#include "Snowstorm/Systems/LoadingBarLayout.hpp"
 
 #include <vector>
 
@@ -22,9 +23,13 @@ namespace Snowstorm
 	class PresentPass final
 	{
 	public:
+		// Bars Draw puts on top of the copy. Kept until replaced; an empty layout draws none.
+		void SetLoadingBars(const LoadingBarLayout& bars) { m_LoadingBars = bars; }
+
 		// Copy `srcSampleView` (the viewport's PresentSampleView, a UNORM view) into the current render
 		// target (the swapchain). `colorFormat` = the swapchain color format the pipeline builds for.
-		// Records into `ctx`; no-op until the shader has compiled. `frameIndex` picks the per-frame set.
+		// Records into `ctx`; the copy is skipped until the shader has compiled, the loading bars are not.
+		// `frameIndex` picks the per-frame set.
 		// Pass the context the render graph handed the pass, NOT Renderer::GetGraphicsCommandContext():
 		// with async-compute fork/join a frame's graphics commands span several command buffers, so the
 		// global accessor names the current segment rather than this pass's.
@@ -32,8 +37,12 @@ namespace Snowstorm
 		          const Ref<TextureView>& srcSampleView, PixelFormat colorFormat);
 
 	private:
+		void Blit(CommandContext& ctx, uint32_t frameIndex,
+		          const Ref<TextureView>& srcSampleView, PixelFormat colorFormat);
 		void EnsurePipeline(PixelFormat colorFormat);
 		void EnsureSampler();
+
+		LoadingBarLayout m_LoadingBars;
 
 		Ref<Pipeline> m_Pipeline;
 		PixelFormat m_ColorFormat = PixelFormat::Unknown;
