@@ -3,7 +3,7 @@
 
 #include <cmath>
 
-#include "Snowstorm/Render/PixelPerfect.hpp"
+#include "Snowstorm/Render/CameraPixelPerfect.hpp"
 
 using namespace Snowstorm;
 using Catch::Approx;
@@ -103,4 +103,28 @@ TEST_CASE("ComputePixelPerfectFrame bounds an absurd reference", "[render][pixel
 	CHECK(ComputePixelPerfectFrame(1920, 1080, 1e9f, 180).TargetWidth == 8192);
 	CHECK_FALSE(HasReferenceResolution(0.0f, 0.5f));
 	CHECK(HasReferenceResolution(0.0f, 180.0f));
+}
+
+TEST_CASE("ImageRectOf is the upscaled image for a reference camera, else the viewport", "[render][pixelperfect]")
+{
+	CameraComponent cam;
+	cam.Projection = CameraComponent::ProjectionType::Orthographic;
+	cam.RenderPath = CameraComponent::RenderPathType::Canvas2D;
+	cam.ReferenceResolution = {320.0f, 180.0f};
+
+	// Off until PixelsPerUnit is set.
+	CameraImageRect rect = ImageRectOf(cam, {1000.0f, 700.0f});
+	CHECK(rect.Offset.x == 0.0f);
+	CHECK(rect.Size.x == 1000.0f);
+	CHECK(rect.Size.y == 700.0f);
+
+	cam.PixelsPerUnit = 16.0f;
+	rect = ImageRectOf(cam, {1000.0f, 700.0f});
+	CHECK(rect.Offset.x == 20.0f);
+	CHECK(rect.Offset.y == 80.0f);
+	CHECK(rect.Size.x == 960.0f);
+	CHECK(rect.Size.y == 540.0f);
+
+	cam.RenderPath = CameraComponent::RenderPathType::Scene3D;
+	CHECK(ImageRectOf(cam, {1000.0f, 700.0f}).Size.x == 1000.0f);
 }

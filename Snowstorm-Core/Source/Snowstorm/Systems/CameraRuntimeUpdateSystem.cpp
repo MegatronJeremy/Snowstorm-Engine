@@ -6,6 +6,7 @@
 #include "Snowstorm/Components/CameraComponent.hpp"
 #include "Snowstorm/Components/CameraTargetComponent.hpp"
 #include "Snowstorm/Components/CameraRuntimeComponent.hpp"
+#include "Snowstorm/Render/CameraPixelPerfect.hpp"
 #include "Snowstorm/Render/PixelPerfect.hpp"
 
 #include <optional>
@@ -37,23 +38,6 @@ namespace Snowstorm
 		// This uses glm defaults. If you use Vulkan (0..1 Z) you likely want:
 		// - glm::perspectiveRH_ZO
 		// - and possibly flip Y (proj[1][1] *= -1)
-		bool IsPixelPerfect(const CameraComponent& cam)
-		{
-			return cam.RenderPath == CameraComponent::RenderPathType::Canvas2D &&
-			       cam.Projection == CameraComponent::ProjectionType::Orthographic && cam.PixelsPerUnit > 0.0f;
-		}
-
-		// Set when the camera renders into its own reference-size target (RenderSystem::RenderCanvas2D).
-		std::optional<PixelPerfectFrame> LowResFrame(const CameraComponent& cam, const ViewportComponent& vp)
-		{
-			if (!IsPixelPerfect(cam) || !HasReferenceResolution(cam.ReferenceResolution.x, cam.ReferenceResolution.y))
-			{
-				return std::nullopt;
-			}
-			return ComputePixelPerfectFrame(static_cast<int>(vp.Size.x), static_cast<int>(vp.Size.y),
-			                                cam.ReferenceResolution.x, cam.ReferenceResolution.y);
-		}
-
 		glm::mat4 BuildProjection(const CameraComponent& cam, float aspect, const ViewportComponent& vp)
 		{
 			if (cam.Projection == CameraComponent::ProjectionType::Perspective)
@@ -63,7 +47,7 @@ namespace Snowstorm
 
 			// OrthographicSize is “height” in world units (common convention)
 			float size = cam.OrthographicSize;
-			if (const auto frame = LowResFrame(cam, vp))
+			if (const auto frame = LowResFrame(cam, static_cast<int>(vp.Size.x), static_cast<int>(vp.Size.y)))
 			{
 				// The projection covers the target, not the viewport.
 				size = static_cast<float>(frame->TargetHeight) / cam.PixelsPerUnit;
@@ -197,7 +181,7 @@ namespace Snowstorm
 			glm::mat4 world = tr;
 			if (IsPixelPerfect(cam))
 			{
-				const auto frame = LowResFrame(cam, vp);
+				const auto frame = LowResFrame(cam, static_cast<int>(vp.Size.x), static_cast<int>(vp.Size.y));
 				world[3][0] = SnapToTexel(world[3][0], cam.PixelsPerUnit, frame ? frame->TargetWidth : static_cast<int>(vp.Size.x));
 				world[3][1] = SnapToTexel(world[3][1], cam.PixelsPerUnit, frame ? frame->TargetHeight : static_cast<int>(vp.Size.y));
 			}

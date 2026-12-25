@@ -25,6 +25,7 @@
 #include "Snowstorm/Systems/ReflectionGeometrySingleton.hpp"
 #include "Snowstorm/Render/FrameGlobalPassGate.hpp"
 #include "Snowstorm/Render/LightClusterMath.hpp"
+#include "Snowstorm/Render/CameraPixelPerfect.hpp"
 #include "Snowstorm/Render/PixelPerfect.hpp"
 #include "Snowstorm/Render/RenderGraph.hpp"
 #include "Snowstorm/Render/Renderer.hpp"
@@ -773,12 +774,9 @@ namespace Snowstorm
 		// image below.
 		std::optional<PixelPerfectFrame> pixelFrame;
 		Ref<RenderTarget> spriteImage = vpRT.PresentTarget;
-		if (cam.Cam->PixelsPerUnit > 0.0f && cam.Cam->Projection == CameraComponent::ProjectionType::Orthographic &&
-		    HasReferenceResolution(cam.Cam->ReferenceResolution.x, cam.Cam->ReferenceResolution.y))
+		if ((pixelFrame = LowResFrame(*cam.Cam, static_cast<int>(vpRT.PresentTarget->GetWidth()),
+		                              static_cast<int>(vpRT.PresentTarget->GetHeight()))))
 		{
-			pixelFrame = ComputePixelPerfectFrame(static_cast<int>(vpRT.PresentTarget->GetWidth()),
-			                                      static_cast<int>(vpRT.PresentTarget->GetHeight()),
-			                                      cam.Cam->ReferenceResolution.x, cam.Cam->ReferenceResolution.y);
 			spriteImage = m_PixelUpscalePass.EnsureTarget(passSuffix, static_cast<uint32_t>(pixelFrame->TargetWidth),
 			                                              static_cast<uint32_t>(pixelFrame->TargetHeight));
 		}
