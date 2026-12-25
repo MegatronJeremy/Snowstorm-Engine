@@ -131,3 +131,11 @@ TEST_CASE("ShaderManifest: an unreadable manifest is no store", "[shader]")
 	REQUIRE_FALSE(ParseCookedManifest("{\"cookVersion\": 2, \"dxcId\": \"\", \"entries\": []}"));
 	REQUIRE(ParseCookedManifest(CookedManifestToJson({})));
 }
+
+TEST_CASE("ShaderResolve: strict mode reports only what the cook covers", "[shader]")
+{
+	REQUIRE(IsCookedStoreRequest("Engine/Shaders/GI.comp.hlsl", {"SS_GI_RESTIR=1"}, false));
+	REQUIRE_FALSE(IsCookedStoreRequest("Engine/Shaders/GI.comp.hlsl", {}, true));
+	REQUIRE_FALSE(IsCookedStoreRequest("Engine/Shaders/GI.comp.hlsl", {"SS_WG_X=16", "SS_WG_Y=16"}, false));
+	REQUIRE_FALSE(IsCookedStoreRequest("Projects/Sandbox/assets/shaders/Mandelbrot.frag.hlsl", {}, false));
+}

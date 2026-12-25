@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Snowstorm
@@ -47,6 +48,21 @@ namespace Snowstorm
 		if (!path.empty())
 			++(origin == ShaderOrigin::UserCache ? stats.cacheHits : stats.dxcCompiles);
 		return path;
+	}
+
+	// Whether the cook is meant to cover a request, so a store miss means the permutations table lacks it.
+	// Debug builds, project shaders and non-default workgroup sizes are never cooked.
+	[[nodiscard]] inline bool IsCookedStoreRequest(const std::string_view cookedName,
+	                                               const std::vector<std::string>& defines, const bool debug)
+	{
+		if (debug || !cookedName.starts_with("Engine/Shaders/"))
+			return false;
+		for (const std::string& d : defines)
+		{
+			if (d.starts_with("SS_WG_"))
+				return false;
+		}
+		return true;
 	}
 
 	[[nodiscard]] inline std::string JoinDefines(const std::vector<std::string>& defines)

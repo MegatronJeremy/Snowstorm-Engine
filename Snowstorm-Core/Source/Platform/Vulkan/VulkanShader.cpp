@@ -417,14 +417,13 @@ namespace Snowstorm
 			const auto cooked = [&]() -> std::string
 			{
 				const auto& manifest = GetCookedManifest();
+				const std::string name = CookedSourceName(srcPath, GetEngineRoot(), sourcePath);
 				std::string blob;
 				if (manifest && (!key || CookedByCurrentDxc(*manifest)))
 				{
-					const std::string name = CookedSourceName(srcPath, GetEngineRoot(), sourcePath);
 					blob = FindCookedBlob(*manifest, GetCookedShaderDir(), name, stage, defines, debug, key).string();
 				}
-				// Debug permutations are never cooked, so they are not drift.
-				if (blob.empty() && !debug && CVars::ShadersCookedStrict.Get())
+				if (blob.empty() && CVars::ShadersCookedStrict.Get() && IsCookedStoreRequest(name, defines, debug))
 					SS_CORE_ERROR("Uncooked shader permutation: {} [{}]", sourcePath, JoinDefines(defines));
 				return blob;
 			};
