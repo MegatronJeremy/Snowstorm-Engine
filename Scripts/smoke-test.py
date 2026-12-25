@@ -42,6 +42,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 # Targets: (display name, path under build/ to the exe, scene, extra env).
@@ -182,6 +183,43 @@ def run_with_watchdog(cmd: list[str], cwd: str, env: dict[str, str], timeout: in
     return proc.returncode, "".join(lines), reason
 
 
+def is_crash_code(returncode: int | None) -> bool:
+    """True for a Windows exception status (0xC0000005 and the like), as opposed to an exit code the app chose."""
+    return returncode is not None and returncode >= 0xC0000000
+
+
+def parse_crash_site(events: str, exe_name: str) -> str | None:
+    """Module, exception and offset of the first 'Application Error' entry about exe_name in wevtutil's text output."""
+    for event in re.split(r"^Event\[\d+\]", events, flags=re.MULTILINE):
+        fields = [line.strip() for line in event.splitlines()]
+        if not any(f.startswith(f"Faulting application name: {exe_name},") for f in fields):
+            continue
+        wanted = ("Faulting module name:", "Exception code:", "Fault offset:")
+        site = [f.split(", version:")[0] for f in fields if f.startswith(wanted)]
+        return ", ".join(site) or None
+    return None
+
+
+def crash_site(exe_name: str, since: datetime) -> str | None:
+    """Where Windows says exe_name crashed after `since`: the only trace of a crash that logged nothing."""
+    if os.name != "nt":
+        return None
+    query = f"*[System[(EventID=1000) and TimeCreated[@SystemTime>='{since:%Y-%m-%dT%H:%M:%S}.000Z']]]"
+    try:
+        result = subprocess.run(["wevtutil", "qe", "Application", f"/q:{query}", "/rd:true", "/c:5", "/f:text"],
+                                capture_output=True, text=True, errors="replace", timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return parse_crash_site(result.stdout, exe_name)
+
+
+def print_tail(output: str) -> None:
+    tail = "\n".join(output.splitlines()[-15:])
+    if tail:
+        print("  --- last output ---")
+        print(tail)
+
+
 def run_target(name: str, exe: Path, cwd: Path, frames: int, timeout: int,
                warnings_fail: bool, layer_path: Path | None, strict: bool,
                scene: str | None, max_frame_ms: int, vsync_stress: int,
@@ -228,19 +266,20 @@ def run_target(name: str, exe: Path, cwd: Path, frames: int, timeout: int,
     else:
         print(f"  note: validation layer path not found ({layer_path}); running without layers.")
 
+    started = datetime.now(timezone.utc)
     returncode, output, reason = run_with_watchdog(
         [str(exe)] + ([f"--startup.project={project}"] if project else []), str(cwd), env, timeout, stall)
     if reason:
         print(f"  FAIL: {reason}.")
-        tail = "\n".join(output.splitlines()[-15:])
-        if tail:
-            print("  --- last output ---")
-            print(tail)
+        print_tail(output)
         return False
 
     ok = True
     if returncode != 0:
         print(f"  FAIL: exit code {returncode}")
+        if is_crash_code(returncode):
+            print(f"  FAIL: crash site: {crash_site(exe.name, started) or 'no Windows crash entry found'}")
+        print_tail(output)
         ok = False
 
     error_hits = scan_output(output, ERROR_MARKERS)
