@@ -226,6 +226,10 @@ tinted at 0.7 alpha), and a rotated layer 1, order 1 checker over the logo it ov
 
 A permutation swap is tracked by `LitSwapState` (`Systems/ShaderReloadRule.hpp`, `ShaderReloadRuleTests`): `BeginLitSwap` records the version at the first request (a superseding request keeps it), `PollLitSwap` reports `Pending` while compiling, then `Succeeded` (version advanced: the pipeline sweep runs) or `Failed` (no version change: logged at `[error]`, old pipeline kept), once. `Pipeline::Reload` still drains the device (#11), which is now the remaining hitch. Not run on a GPU: the worker swap and the failure path are unverified outside the unit tests.
 
+## Loading status
+
+`Systems/LoadingStatus.hpp` (`MakeLoadingStatus`, `LoadingStatusTests`) turns the shader and asset pending counts and their high-water totals into the bars an overlay draws, shaders first. The editor's `LoadingOverlaySystem` draws it. `SceneReadiness::BecameReady()` is true on the one `Update` that turned the scene ready, and `GameLayer` logs `Scene ready` on it, so a Runtime smoke log shows it once per settle. Ready means nothing is pending, so a failed load or compile also counts as settled. `AssetManagerSingleton::UnsettledReason` is the check for textures still on the placeholder. The Runtime still draws no overlay: it has no ImGui backend, so a shipped game's overlay needs its own draw path (#84). Not run on a GPU.
+
 ## IBL invalidation
 
 The IBL bake is keyed on the environment block and on the sun (`Lights[0]`, the source `IBLBakePass` bakes).
