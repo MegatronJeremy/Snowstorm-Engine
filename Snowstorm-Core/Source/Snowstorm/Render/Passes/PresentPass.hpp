@@ -23,12 +23,12 @@ namespace Snowstorm
 	class PresentPass final
 	{
 	public:
-		// Bars Draw puts on top of the copy. Kept until replaced; an empty layout draws none.
+		// Bars Draw puts on top of the copy. The layout is kept until replaced. An empty one draws nothing.
 		void SetLoadingBars(const LoadingBarLayout& bars) { m_LoadingBars = bars; }
 
 		// Copy `srcSampleView` (the viewport's PresentSampleView, a UNORM view) into the current render
 		// target (the swapchain). `colorFormat` = the swapchain color format the pipeline builds for.
-		// Records into `ctx`; the copy is skipped until the shader has compiled, the loading bars are not.
+		// Records into `ctx`. The copy is skipped until the shader has compiled, but the loading bars are not.
 		// `frameIndex` picks the per-frame set.
 		// Pass the context the render graph handed the pass, NOT Renderer::GetGraphicsCommandContext():
 		// with async-compute fork/join a frame's graphics commands span several command buffers, so the
