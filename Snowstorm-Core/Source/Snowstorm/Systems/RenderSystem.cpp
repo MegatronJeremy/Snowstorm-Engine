@@ -63,6 +63,22 @@ namespace Snowstorm
 			pick.Visibility = &reg.Read<CameraVisibilityComponent>(e);
 			return pick;
 		}
+
+		// The buffer a denoised half-res signal was last written to this frame: the a-trous scratch, else the
+		// temporal history, else the raw trace.
+		Ref<TextureView> LiveDenoisedView(const DenoiserInstance& denoiser, const Ref<TextureView>& raw, const bool atrous,
+		                                  const bool temporal, const uint64_t frame)
+		{
+			if (atrous && denoiser.ScratchView[0])
+			{
+				return denoiser.ScratchView[0];
+			}
+			if (temporal && denoiser.Allocated())
+			{
+				return denoiser.HistoryView[frame & 1ull];
+			}
+			return raw;
+		}
 	}
 
 	void RenderSystem::Execute(const Timestep /*ts*/)
@@ -204,12 +220,9 @@ namespace Snowstorm
 		{
 			SetupIBL(fc, env);
 			m_ShadowRenderer.RenderShadows(fc);
-			// After the IBL bake (its sky cube is the probes' miss radiance) and only with a geometry table, which
-			// is how every hit resolves. Refit while the scene is still streaming in, since its bounds grow.
-			if (CVars::DDGIActive() && renderer.GetReflectionGeometryAddress() != 0)
-			{
-				m_DDGIPass.AddPasses(fc, *m_World, streaming);
-			}
+			// After the IBL bake, whose sky cube is the probes' miss radiance. Refit while the scene is still
+			// streaming in, since its bounds grow.
+			m_DDGIPass.AddPasses(fc, *m_World, streaming);
 		}
 		else
 		{
@@ -633,21 +646,10 @@ namespace Snowstorm
 		}
 		else if (debugView == 7 && giActive && gbufferNeeded && vpRT.GITarget && vpRT.GITargetView)
 		{
-			// Denoised/accumulated half-res GI (#125): the LIVE GI buffer after the temporal + à-trous stages,
-			// vs view 6's RAW trace, the A/B that shows what the denoiser did. Point at whichever buffer the GI
-			// sub-chain last wrote this frame, mirroring the v.GIView moving pointer: denoiser on => the à-trous
-			// landed in Scratch[0]; else temporal on => History[cur]; else the raw GITarget. Same half-res
-			// point-fetch readout as view 6 (DebugMode 3, gi/present size ratio as DebugScale). #132: buffers via GIDenoiser.
-			Ref<TextureView> liveGI = vpRT.GITargetView;
-			if (CVars::GIDenoiseActive() && vpRT.GIDenoiser.ScratchView[0])
-			{
-				liveGI = vpRT.GIDenoiser.ScratchView[0];
-			}
-			else if (CVars::GITemporalActive() && vpRT.GIDenoiser.Allocated())
-			{
-				const uint32_t curIdx = static_cast<uint32_t>(fc.Renderer.GetFrameCounter() & 1ull);
-				liveGI = vpRT.GIDenoiser.HistoryView[curIdx];
-			}
+			// Denoised/accumulated half-res GI (#125), the A/B against view 6's raw trace. Same half-res point-fetch
+			// readout as view 6 (DebugMode 3, gi/present size ratio as DebugScale). #132: buffers via GIDenoiser.
+			const Ref<TextureView> liveGI = LiveDenoisedView(vpRT.GIDenoiser, vpRT.GITargetView, CVars::GIDenoiseActive(),
+			                                                 CVars::GITemporalActive(), fc.Renderer.GetFrameCounter());
 			primaryTonemap.DebugMode = 3;
 			primaryTonemap.DebugTexIndex = liveGI->GetGlobalBindlessIndex();
 			primaryTonemap.DebugScale = static_cast<float>(vpRT.GITarget->GetDesc().Width) /
@@ -667,19 +669,9 @@ namespace Snowstorm
 		}
 		else if (debugView == 9 && shadowActive && gbufferNeeded && vpRT.ShadowTarget && vpRT.ShadowTargetView)
 		{
-			// Denoised/accumulated half-res shadow ratio: the LIVE buffer after the temporal + à-trous stages,
-			// vs view 8's RAW estimate. Point at whichever buffer the shadow sub-chain last wrote (à-trous ->
-			// Scratch[0]; else temporal -> History[cur]; else the raw ShadowTarget), mirroring the GI view 7.
-			Ref<TextureView> liveShadow = vpRT.ShadowTargetView;
-			if (CVars::ShadowDenoiseActive() && vpRT.ShadowDenoiser.ScratchView[0])
-			{
-				liveShadow = vpRT.ShadowDenoiser.ScratchView[0];
-			}
-			else if (CVars::ShadowTemporalActive() && vpRT.ShadowDenoiser.Allocated())
-			{
-				const uint32_t curIdx = static_cast<uint32_t>(fc.Renderer.GetFrameCounter() & 1ull);
-				liveShadow = vpRT.ShadowDenoiser.HistoryView[curIdx];
-			}
+			// Denoised/accumulated half-res shadow ratio, the A/B against view 8's raw estimate.
+			const Ref<TextureView> liveShadow = LiveDenoisedView(vpRT.ShadowDenoiser, vpRT.ShadowTargetView, CVars::ShadowDenoiseActive(),
+			                                                     CVars::ShadowTemporalActive(), fc.Renderer.GetFrameCounter());
 			primaryTonemap.DebugMode = 4;
 			primaryTonemap.DebugTexIndex = liveShadow->GetGlobalBindlessIndex();
 			primaryTonemap.DebugScale = static_cast<float>(vpRT.ShadowTarget->GetDesc().Width) /

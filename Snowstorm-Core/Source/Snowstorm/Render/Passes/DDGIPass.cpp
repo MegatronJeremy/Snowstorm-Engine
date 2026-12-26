@@ -65,6 +65,8 @@ namespace Snowstorm
 		constexpr float kMaxRayDistance = 1000.0f;
 		constexpr uint32_t kTraceGroupX = 32;
 		constexpr uint32_t kBorderGroup = 8;
+		// The ray buffer has one row per probe, so this is the image height limit common to desktop GPUs.
+		constexpr int kMaxProbes = 16384;
 
 		// Set-0 bindings (DDGICB is b0 everywhere).
 		constexpr uint32_t kParamsBinding = 0;
@@ -198,7 +200,7 @@ namespace Snowstorm
 			return false;
 		}
 		const DDGI::Volume volume = DDGI::FitVolume(bounds.Min, bounds.Max, CVars::DDGISpacing.Get(),
-		                                            static_cast<uint32_t>(std::max(CVars::DDGIMaxProbes.Get(), 8)));
+		                                            static_cast<uint32_t>(std::clamp(CVars::DDGIMaxProbes.Get(), 8, kMaxProbes)));
 		const uint32_t rays = static_cast<uint32_t>(std::clamp(CVars::DDGIRays.Get(), 32, 256));
 		const bool sameGrid = m_Irradiance && volume.Counts == m_Volume.Counts && volume.Spacing == m_Volume.Spacing &&
 		                      volume.Origin == m_Volume.Origin;
@@ -224,7 +226,8 @@ namespace Snowstorm
 
 	void DDGIPass::AddPasses(FrameContext& fc, World& world, const bool refit)
 	{
-		if (!EnsurePipelines())
+		// A trace hit resolves only through the geometry table.
+		if (!CVars::DDGIActive() || fc.Renderer.GetReflectionGeometryAddress() == 0 || !EnsurePipelines())
 		{
 			return;
 		}

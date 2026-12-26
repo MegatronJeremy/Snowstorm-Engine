@@ -53,7 +53,7 @@ void main(uint3 groupId : SV_GroupID, uint3 local : SV_GroupThreadID)
 	const float3 result = weightSum > 1e-4 ? sum / weightSum : float3(0, 0, 0);
 
 	const uint2 texel = DDGITileOrigin(volume, probe, kTexels) + 1 + local.xy;
-	const float3 previous = AtlasOut[texel].rgb;
-	const float keep = Reset != 0 ? 0.0 : saturate(Hysteresis);
-	AtlasOut[texel] = float4(lerp(result, previous, keep), 1.0);
+	// Selected, not lerped with weight 0: a new atlas is undefined memory, and a NaN there would survive the lerp.
+	const float3 blended = Reset != 0 ? result : lerp(result, AtlasOut[texel].rgb, saturate(Hysteresis));
+	AtlasOut[texel] = float4(blended, 1.0);
 }

@@ -23,12 +23,16 @@ namespace Snowstorm
 	{
 	public:
 		// Fit the volume to the scene's renderable bounds when asked (or never fitted), and append this frame's
-		// passes. `refit` should be true while the scene is still streaming in. No-op until the shaders compile and
-		// while there are no renderable bounds.
+		// passes. `refit` should be true while the scene is still streaming in. No-op while DDGI is inactive, without a
+		// geometry table, until the shaders compile and while there are no renderable bounds.
 		void AddPasses(FrameContext& fc, World& world, bool refit);
 
 		// Drop the fit and the history: the next AddPasses refits and starts the atlases over.
-		void Invalidate() { m_Fitted = false; }
+		void Invalidate()
+		{
+			m_Fitted = false;
+			m_HistoryFrames = 0;
+		}
 
 		[[nodiscard]] bool Ready() const { return m_Fitted && m_HistoryFrames > 0; }
 		[[nodiscard]] const DDGI::Volume& GetVolume() const { return m_Volume; }

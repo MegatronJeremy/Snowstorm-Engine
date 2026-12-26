@@ -72,5 +72,11 @@ void main(uint3 id : SV_DispatchThreadID)
 		indirect = DDGIIrradiance(volume, Textures[NonUniformResourceIndex(IrradianceAtlasIndex)], Textures[NonUniformResourceIndex(DistanceAtlasIndex)],
 		                          LinearSampler, irradianceSize, distanceSize, hitPos, s.Nw, -dir);
 	}
-	RayOut[uint2(ray, probe)] = float4(ShadeResolvedHit(tableAddr, s, hitPos, indirect), t);
+	float3 radiance = ShadeResolvedHit(tableAddr, s, hitPos, indirect);
+	// One bad ray (a degenerate normal) would otherwise stay in the volume and spread through the bounces.
+	if (any(isnan(radiance)) || any(isinf(radiance)))
+	{
+		radiance = float3(0, 0, 0);
+	}
+	RayOut[uint2(ray, probe)] = float4(radiance, t);
 }

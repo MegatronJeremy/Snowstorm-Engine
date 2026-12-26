@@ -303,9 +303,9 @@ namespace Snowstorm::CVars
 
 	CVar<float> GIBounceAmbient{"render.gi.bounce_ambient", 0.5f, "#39: scale on the un-occluded IBL ambient added at each RT-GI secondary hit (0..1; 1 = old behavior). The GI gather is itself the indirect-diffuse estimator, so a full un-occluded ambient at every bounce double-counts the sky and floods shadowed nooks (residual over-brightness vs the path-traced reference after #163). Default 0.5 measured to improve FLIP AND SSIM on all viewpoints vs the reference; the path tracer injects no free ambient per bounce.", CVarFlags::Persist};
 
-	CVar<bool> DDGI{"render.ddgi", false, "DDGI probe volume: a scene-wide grid of ray-traced irradiance probes (needs an RT device). Nothing samples it yet except its own bounces and debug view 10.", CVarFlags::Persist};
+	CVar<bool> DDGI{"render.ddgi", false, "DDGI probe volume: a scene-wide grid of ray-traced irradiance probes (needs an RT device). RT GI lights its hits from it (render.gi.ddgi), and debug view 10 shows the irradiance atlas.", CVarFlags::Persist};
 	CVar<float> DDGISpacing{"render.ddgi.spacing", 2.0f, "DDGI probe spacing in metres; grows until the grid fits render.ddgi.max_probes. Read when the volume is fitted (scene load).", CVarFlags::Persist};
-	CVar<int> DDGIMaxProbes{"render.ddgi.max_probes", 4096, "DDGI probe budget. Read when the volume is fitted (scene load).", CVarFlags::Persist};
+	CVar<int> DDGIMaxProbes{"render.ddgi.max_probes", 4096, "DDGI probe budget, clamped to [8, 16384]. Read when the volume is fitted (scene load).", CVarFlags::Persist};
 	CVar<int> DDGIRays{"render.ddgi.rays", 128, "DDGI rays per probe per frame, clamped to [32, 256].", CVarFlags::Persist};
 	CVar<float> DDGIHysteresis{"render.ddgi.hysteresis", 0.97f, "DDGI temporal blend: the weight kept from the previous frame (0 = no history).", CVarFlags::Persist};
 	CVar<bool> GIUseDDGI{"render.gi.ddgi", true, "RT GI: light each hit's indirect term from the DDGI volume (render.ddgi) instead of render.gi.bounce_ambient times the un-occluded sky cube. Not with render.gi.restir.", CVarFlags::Persist};
