@@ -56,7 +56,7 @@ cbuffer PTCB : register(b1, space0)
 
 	uint EnvNee; // 1 = environment (sky) NEE + MIS enabled (render.pathtrace.envnee)
 	uint Sampler; // 0 = PCG white noise, 1 = Owen-scrambled Sobol (render.pathtrace.sampler)
-	uint _ptPad1;
+	uint ValidReflection; // 1 = specular lobe uses Cycles' ensure_valid_reflection normal (render.pathtrace.validreflection)
 	uint _ptPad2;
 
 	uint EmissiveNee;      // 1 = emissive-triangle NEE + MIS (render.pathtrace.emissivenee)
@@ -305,6 +305,56 @@ float4 LoadVertexTangent(uint64_t vertexAddr, uint index)
 	return float4(vk::RawBufferLoad<float>(a, 4), vk::RawBufferLoad<float>(a + 4, 4), vk::RawBufferLoad<float>(a + 8, 4), vk::RawBufferLoad<float>(a + 12, 4));
 }
 
+// Cycles ensure_valid_reflection (Render/ValidReflection.hpp is the tested CPU mirror, so keep them identical).
+float3 EnsureValidReflection(float3 Ng, float3 I, float3 N)
+{
+	const float3 R = 2.0 * dot(N, I) * N - I;
+	const float threshold = min(0.9 * dot(Ng, I), 0.01);
+	if (dot(Ng, R) >= threshold)
+	{
+		return N;
+	}
+	const float NdotNg = dot(N, Ng);
+	const float3 xRaw = N - NdotNg * Ng;
+	if (dot(xRaw, xRaw) < 1e-12)
+	{
+		return Ng;
+	}
+	const float3 X = normalize(xRaw);
+	const float Ix = dot(I, X);
+	const float Iz = dot(I, Ng);
+	const float A = Ix * Ix + Iz * Iz;
+	const float b = sqrt(max(Ix * Ix * (A - threshold * threshold), 0.0));
+	const float c = Iz * threshold + A;
+	const float fac = 0.5 / A;
+	const float origX = sqrt(max(1.0 - NdotNg * NdotNg, 0.0));
+	float bestDot = -2.0;
+	float3 best = Ng;
+	[loop] for (uint k = 0; k < 2; ++k)
+	{
+		const float z = fac * (k == 0 ? c + b : c - b);
+		if (!(z > 1e-5 && z <= 1.0 + 1e-5))
+		{
+			continue;
+		}
+		const float nz = sqrt(min(z, 1.0));
+		const float nx = sqrt(max(1.0 - z, 0.0));
+		const float3 Nn = nx * X + nz * Ng;
+		const float3 Rn = 2.0 * dot(Nn, I) * Nn - I;
+		if (dot(Ng, Rn) < threshold - 1e-4)
+		{
+			continue;
+		}
+		const float closeness = nx * origX + nz * NdotNg;
+		if (closeness > bestDot)
+		{
+			bestDot = closeness;
+			best = Nn;
+		}
+	}
+	return best;
+}
+
 // Resolve a committed hit to the full PBR surface via the geometry table (#153 PBR block).
 Hit ResolvePbrHit(uint64_t tableAddr, uint instId, uint prim, float2 bary, float3 rayDir, float3 hitPos)
 {
@@ -404,8 +454,14 @@ Hit ResolvePbrHit(uint64_t tableAddr, uint instId, uint prim, float2 bary, float
 	return h;
 }
 
+// Normal of the specular lobe. Derived where needed: a Hit field would stay live across the whole bounce loop.
+float3 SpecularNormal(Hit h, float3 V)
+{
+	return (ValidReflection != 0u) ? EnsureValidReflection(h.Ng, V, h.N) : h.N;
+}
+
 // Evaluate the full BSDF (diffuse + specular) for a given L, returning brdf * NoL (radiance weight).
-float3 EvalBsdf(Hit h, float3 V, float3 L)
+float3 EvalBsdf(Hit h, float3 Nr, float3 V, float3 L)
 {
 	const float NoL = dot(h.N, L);
 	const float NoV = dot(h.N, V);
@@ -414,17 +470,23 @@ float3 EvalBsdf(Hit h, float3 V, float3 L)
 		return float3(0.0, 0.0, 0.0);
 	}
 	const float3 H = normalize(V + L);
-	const float NoH = saturate(dot(h.N, H));
+	const float NoLr = dot(Nr, L);
+	const float NoVr = dot(Nr, V);
+	const float NoH = saturate(dot(Nr, H));
 	const float VoH = saturate(dot(V, H));
 
 	const float3 f0 = lerp(float3(0.04, 0.04, 0.04), h.albedo, h.metallic);
 	const float3 diffuse = h.albedo * (1.0 - h.metallic) * INV_PI;
 
-	const float a = h.roughness * h.roughness;
-	const float D = D_GGX(NoH, a);
-	const float Vis = V_SmithGGX(saturate(NoV), saturate(NoL), a);
-	const float3 F = F_Schlick(VoH, f0);
-	const float3 spec = D * Vis * F; // height-correlated Smith V already includes the 1/(4 NoV NoL) denominator
+	float3 spec = float3(0.0, 0.0, 0.0);
+	if (NoLr > 0.0 && NoVr > 0.0)
+	{
+		const float a = h.roughness * h.roughness;
+		const float D = D_GGX(NoH, a);
+		const float Vis = V_SmithGGX(saturate(NoVr), saturate(NoLr), a);
+		const float3 F = F_Schlick(VoH, f0);
+		spec = D * Vis * F; // height-correlated Smith V already includes the 1/(4 NoV NoL) denominator
+	}
 
 	return (diffuse + spec) * NoL;
 }
@@ -432,7 +494,7 @@ float3 EvalBsdf(Hit h, float3 V, float3 L)
 // Solid-angle pdf of the BSDF sampler for an arbitrary L (the mixture pdf over the diffuse + specular lobes).
 // Shared by SampleBsdf (its throughput weight) and the environment-NEE MIS weight so the two never drift: a
 // mismatched pdf across the two strategies would bias the reference. Same lobe-selection logic as SampleBsdf.
-float BsdfPdf(Hit h, float3 V, float3 L)
+float BsdfPdf(Hit h, float3 Nr, float3 V, float3 L)
 {
 	const float NoL = dot(h.N, L);
 	const float NoV = dot(h.N, V);
@@ -448,7 +510,7 @@ float BsdfPdf(Hit h, float3 V, float3 L)
 	const float pDiff = 1.0 - pSpec;
 	const float a = h.roughness * h.roughness;
 	const float3 H = normalize(V + L);
-	const float NoH = saturate(dot(h.N, H));
+	const float NoH = saturate(dot(Nr, H));
 	const float VoH = saturate(dot(V, H));
 	const float pdfDiff = NoL * INV_PI;
 	const float pdfSpec = (VoH > 0.0) ? (D_GGX(NoH, a) * NoH / (4.0 * VoH)) : 0.0;
@@ -492,6 +554,7 @@ bool SampleBsdf(Hit h, float3 V, inout Rng rng, out float3 L, out float3 weight,
 	const float pDiff = 1.0 - pSpec;
 
 	const float a = h.roughness * h.roughness;
+	const float3 Nr = SpecularNormal(h, V);
 
 	// Pick a lobe and sample a direction from it. The WEIGHT is computed once below from the mixture pdf, so
 	// both lobes' pdfs count regardless of which lobe generated L (correct one-sample MIS).
@@ -516,7 +579,7 @@ bool SampleBsdf(Hit h, float3 V, inout Rng rng, out float3 L, out float3 weight,
 		const float cosT = sqrt((1.0 - u2) / max(1.0 + (a * a - 1.0) * u2, 1e-8));
 		const float sinT = sqrt(max(0.0, 1.0 - cosT * cosT));
 		const float3 Hlocal = float3(sinT * cos(phi), sinT * sin(phi), cosT);
-		const float3 H = normalize(ToWorld(Hlocal, h.N));
+		const float3 H = normalize(ToWorld(Hlocal, Nr));
 		L = reflect(-V, H);
 	}
 
@@ -529,13 +592,13 @@ bool SampleBsdf(Hit h, float3 V, inout Rng rng, out float3 L, out float3 weight,
 	// One-sample MIS (balance heuristic) across the two lobes: L may have come from either, so weight the FULL
 	// BSDF by the MIXTURE pdf p(L) = pDiff * pdf_diffuse(L) + pSpec * pdf_specular(L). Dividing by only the
 	// sampled lobe's pdf (the previous version) over-weighted and produced fireflies.
-	const float mixPdf = BsdfPdf(h, V, L);
+	const float mixPdf = BsdfPdf(h, Nr, V, L);
 	if (mixPdf <= 1e-8)
 	{
 		return false;
 	}
 	pdf = mixPdf;
-	weight = EvalBsdf(h, V, L) / mixPdf;
+	weight = EvalBsdf(h, Nr, V, L) / mixPdf;
 	// Path regularization: bound the per-bounce throughput multiplier so a grazing/low-pdf near-mirror bounce
 	// can't concentrate weight into a fixed hot pixel that never converges. 0 = off (unbiased). Preserves
 	// reflection sharpness (unlike roughness regularization); small bias only on the rare exploding paths.
@@ -673,9 +736,10 @@ float3 EmissiveNeeSample(Hit h, float3 V, inout Rng rng, uint64_t tableAddr)
 		return float3(0.0, 0.0, 0.0);
 	}
 	const float3 Le = EmissiveAt(LoadGeoRecord(tableAddr, t.instance), t.prim, b);
-	const float pdfB = BsdfPdf(h, V, L);
+	const float3 Nr = SpecularNormal(h, V);
+	const float pdfB = BsdfPdf(h, Nr, V, L);
 	const float w = pdfL / max(pdfL + pdfB, 1e-8);
-	return EvalBsdf(h, V, L) * Le * (w / pdfL) * TerminatorG(h.Ng, h.N, L);
+	return EvalBsdf(h, Nr, V, L) * Le * (w / pdfL) * TerminatorG(h.Ng, h.N, L);
 }
 
 [numthreads(8, 8, 1)]
@@ -776,7 +840,7 @@ void main(uint3 id : SV_DispatchThreadID)
 				if (ndl > 0.0)
 				{
 					const float vis = RTShadow(h.pos, h.Ng, L, 1e30, tableAddr);
-					radiance += throughput * EvalBsdf(h, V, L) * sunRad * vis * TerminatorG(h.Ng, h.N, L);
+					radiance += throughput * EvalBsdf(h, SpecularNormal(h, V), V, L) * sunRad * vis * TerminatorG(h.Ng, h.N, L);
 				}
 			}
 
@@ -805,7 +869,7 @@ void main(uint3 id : SV_DispatchThreadID)
 				}
 				const float vis = RTShadow(h.pos, h.Ng, L, dist, tableAddr);
 				const float atten = PositionalAttenuation(dist, range);
-				radiance += throughput * EvalBsdf(h, V, L) * p1.xyz * p1.w * atten * vis * TerminatorG(h.Ng, h.N, L);
+				radiance += throughput * EvalBsdf(h, SpecularNormal(h, V), V, L) * p1.xyz * p1.w * atten * vis * TerminatorG(h.Ng, h.N, L);
 			}
 
 			// NEE to spot lights: point-light NEE plus the cone falloff (smoothstep between cosOuter/cosInner).
@@ -842,7 +906,7 @@ void main(uint3 id : SV_DispatchThreadID)
 				}
 				const float vis = RTShadow(h.pos, h.Ng, L, dist, tableAddr);
 				const float atten = PositionalAttenuation(dist, range) * cone;
-				radiance += throughput * EvalBsdf(h, V, L) * s1.xyz * s1.w * atten * vis * TerminatorG(h.Ng, h.N, L);
+				radiance += throughput * EvalBsdf(h, SpecularNormal(h, V), V, L) * s1.xyz * s1.w * atten * vis * TerminatorG(h.Ng, h.N, L);
 			}
 
 			// Environment (sky) NEE with MIS. Sample a cosine-hemisphere direction about the shading normal,
@@ -857,11 +921,12 @@ void main(uint3 id : SV_DispatchThreadID)
 				const float pEnv = EnvPdf(h.N, Lenv);
 				if (pEnv > 1e-6)
 				{
-					const float pB = BsdfPdf(h, V, Lenv);
+					const float3 Nr = SpecularNormal(h, V);
+					const float pB = BsdfPdf(h, Nr, V, Lenv);
 					const float wA = pEnv / max(pEnv + pB, 1e-8);
 					const float vis = RTShadow(h.pos, h.Ng, Lenv, 1e30, tableAddr);
 					const float3 skyR = EvaluateSky(Lenv, SkyZenithColor, SkyHorizonColor, GroundColor, float3(0, 0, 0), float3(0, 0, 0));
-					radiance += throughput * (EvalBsdf(h, V, Lenv) / pEnv) * skyR * vis * wA;
+					radiance += throughput * (EvalBsdf(h, Nr, V, Lenv) / pEnv) * skyR * vis * wA;
 				}
 			}
 
