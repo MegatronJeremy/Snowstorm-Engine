@@ -46,3 +46,19 @@ TEST_CASE("Only Blend selects the blend pipeline; only Mask sets the shader mask
 	CHECK(AlphaModeSetsMaskFlag(AlphaMode::Mask));
 	CHECK_FALSE(AlphaModeSetsMaskFlag(AlphaMode::Blend));
 }
+
+TEST_CASE("Opaque casts solid and textured Mask casts alpha-tested", "[render][alpha][shadow]")
+{
+	CHECK(RouteShadowCaster(false, false, true, 0.1f, 0.5f) == ShadowCasterRoute::Solid);
+	CHECK(RouteShadowCaster(true, false, true, 1.0f, 0.5f) == ShadowCasterRoute::AlphaTested);
+	CHECK(RouteShadowCaster(true, false, false, 0.1f, 0.5f) == ShadowCasterRoute::Solid);
+}
+
+TEST_CASE("Sorted-transparent Blend casts a cutout at its AlphaCutoff", "[render][alpha][shadow]")
+{
+	CHECK(RouteShadowCaster(false, true, true, 1.0f, 0.5f) == ShadowCasterRoute::AlphaTested);
+	CHECK(RouteShadowCaster(false, true, false, 0.5f, 0.5f) == ShadowCasterRoute::Solid);
+	CHECK(RouteShadowCaster(false, true, false, 0.49f, 0.5f) == ShadowCasterRoute::Skip);
+	CHECK(RouteShadowCaster(false, true, true, 0.25f, 0.5f) == ShadowCasterRoute::Skip);
+	CHECK(RouteShadowCaster(false, true, true, 0.25f, 0.2f) == ShadowCasterRoute::AlphaTested);
+}

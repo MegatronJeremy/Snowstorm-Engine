@@ -130,7 +130,7 @@ build time. A controller system that writes `SetPerInstanceCustomData` per frame
 
 `MaterialAsset::Alpha` is `Opaque`, `Mask` or `Blend`, persisted as `"AlphaMode"` in `.ssmat` (the legacy boolean
 `"AlphaMask"` is read, never written). The GPU layouts carry only the mask flag, set when the mode is `Mask`, so
-`Blend` is opaque in every shader consumer (shadow maps, RT acceleration structure, path tracer) and is told apart
+`Blend` is opaque in the material's shader layouts (RT acceleration structure, path tracer) and is told apart
 only on the CPU, by pipeline.
 
 `render.transparent` (default off, #82) draws `Blend` materials in a sorted pass. Off, `Blend` renders as opaque as before.
@@ -146,8 +146,12 @@ zeroed, since those screen-space buffers describe the opaque surface behind the 
 analytic terms. `FlushTransparent` sorts far-first with `SortTransparentDraws` (view-axis depth of the world-space bounds centre, ties by
 submission order, `TransparentSortTests`) and merges adjacent runs of one (mesh, material) into a single instanced draw,
 under a `Transparent` GPU scope that appears only when something is drawn. Sorting is per instance: it cannot order faces within one
-mesh or between intersecting meshes. Blend writes no velocity, so TAA and the neural upscaler smear glass over a moving background. Shadow maps
-and RT still treat glass as a solid caster. `quality-bench` compares against the path tracer, which renders `Blend` as
+mesh or between intersecting meshes. Blend writes no velocity, so TAA and the neural upscaler smear glass over a moving background.
+
+In raster shadow maps a sorted `Blend` material casts a cutout (`RouteShadowCaster`, `AlphaModeRulesTests`): texels with
+`albedo.a * BaseColor.a` below `AlphaCutoff` (default 0.5) cast nothing, the rest cast solid. When `BaseColor.a` alone is
+below the cutoff the draw is skipped. With `render.transparent` off, `Blend` casts solid, matching how it is drawn. RT
+shadows, reflections, GI and the path tracer still treat glass as a solid occluder. `quality-bench` compares against the path tracer, which renders `Blend` as
 opaque, so keep `Blend` out of scenes with committed quality baselines.
 
 **`AlphaBlend.world` is the testbed for the transparent pass.** Three overlapping half-alpha panes at distinct depths
