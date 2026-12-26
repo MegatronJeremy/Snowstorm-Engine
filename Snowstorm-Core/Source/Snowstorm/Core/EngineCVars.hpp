@@ -20,6 +20,9 @@ namespace Snowstorm::CVars
 	// Force every asset in the registry through its cook, then exit. See GameLayer.
 	extern CVar<bool> CookAssets;
 
+	// Main-thread time per frame for uploading async-loaded meshes and textures.
+	extern CVar<float> AssetFinalizeBudgetMs;
+
 	// Block-compress cooked textures. See TextureCache.
 	extern CVar<bool> CompressTextures;
 	extern CVar<int> TextureQuality;
