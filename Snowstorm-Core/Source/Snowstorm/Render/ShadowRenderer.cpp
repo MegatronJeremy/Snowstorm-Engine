@@ -112,8 +112,15 @@ namespace Snowstorm
 
 			                  CameraRuntimeComponent lightCam{};
 			                  lightCam.ViewProjection = glm::mat4(1.0f);
-			                  r.BeginScene(lightCam, glm::vec3(0.0f), BorrowContext(c), fc.FrameIndex);
 
+			                  struct Caster
+			                  {
+				                  glm::mat4 Transform;
+				                  AABB WorldBox;
+				                  Ref<Mesh> Mesh;
+				                  Ref<MaterialInstance> Material;
+			                  };
+			                  std::vector<Caster> gathered;
 			                  for (const auto casters = reg.view<const TransformComponent, const MeshComponent, const MaterialComponent, const VisibilityComponent>();
 			                       const auto e : casters)
 			                  {
@@ -123,12 +130,24 @@ namespace Snowstorm
 				                  {
 					                  continue;
 				                  }
-				                  r.DrawMesh(reg.Read<TransformComponent>(e).GetTransformMatrix(),
-				                             mesh.MeshInstance, mat.MaterialInstance);
+				                  const glm::mat4 transform = reg.Read<TransformComponent>(e).GetTransformMatrix();
+				                  gathered.push_back({transform, TransformAABB(mesh.MeshInstance->GetBounds().Box, transform),
+				                                      mesh.MeshInstance, mat.MaterialInstance});
 			                  }
 
 			                  for (uint32_t i = 0; i < fit.Count; ++i)
 			                  {
+				                  // BeginScene drops the previous cascade's batches; instances keep appending.
+				                  r.BeginScene(lightCam, glm::vec3(0.0f), BorrowContext(c), fc.FrameIndex);
+				                  const Frustum volume = Frustum::FromViewProjection(fit.ViewProj[i]);
+				                  for (const Caster& caster : gathered)
+				                  {
+					                  if (CascadeMath::CastsIntoCascade(volume, caster.WorldBox))
+					                  {
+						                  r.DrawMesh(caster.Transform, caster.Mesh, caster.Material);
+					                  }
+				                  }
+
 				                  const CascadeMath::TileRect t = CascadeMath::AtlasTile(i, tilePx);
 				                  c.SetViewport(static_cast<float>(t.X), static_cast<float>(t.Y), static_cast<float>(t.Size),
 				                                static_cast<float>(t.Size), 0.0f, 1.0f);

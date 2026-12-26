@@ -7,6 +7,8 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include "Snowstorm/Math/Frustum.hpp"
+
 namespace Snowstorm::CascadeMath
 {
 	constexpr uint32_t kMaxCascades = 4;
@@ -103,6 +105,29 @@ namespace Snowstorm::CascadeMath
 		const glm::mat4 proj =
 		    glm::orthoRH_ZO(-s.Radius, s.Radius, -s.Radius, s.Radius, 0.0f, back + s.Radius);
 		return proj * view;
+	}
+
+	// Whether a world-space box can put depth into the cascade whose light-space volume is `cascade`
+	// (Frustum::FromViewProjection of its ViewProj). The near plane, which faces the sun, is not tested: a caster
+	// between the sun and the slice lies beyond it and still shadows the slice. A box with no extent stands for
+	// bounds that were never computed, so it is always kept.
+	inline bool CastsIntoCascade(const Frustum& cascade, const AABB& box)
+	{
+		if (box.Min == box.Max)
+		{
+			return true;
+		}
+		const auto& planes = cascade.GetPlanes();
+		for (size_t i = 0; i < planes.size(); ++i)
+		{
+			const Plane& p = planes[i];
+			const glm::vec3 farthest = glm::mix(box.Min, box.Max, glm::greaterThanEqual(p.Normal, glm::vec3(0.0f)));
+			if (i != Frustum::Near && p.Distance(farthest) < 0.0f)
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 
 	// World-space size of one shadow texel for a sphere-fit map of `radius`.
