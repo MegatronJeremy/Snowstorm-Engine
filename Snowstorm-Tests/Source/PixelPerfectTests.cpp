@@ -1,7 +1,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
 
-#include "Snowstorm/Render/PixelPerfect.hpp"
+#include <cmath>
+
+#include "Snowstorm/Render/CameraPixelPerfect.hpp"
 
 using namespace Snowstorm;
 using Catch::Approx;
@@ -46,4 +48,83 @@ TEST_CASE("SnapToTexel lands on the texel grid", "[render][pixelperfect]")
 	CHECK(SnapToTexel(0.04f, 16.0f) == Approx(0.0625f));
 	CHECK(SnapToTexel(-0.04f, 16.0f) == Approx(-0.0625f));
 	CHECK(SnapToTexel(1.0f, 16.0f) == Approx(1.0f));
+}
+
+TEST_CASE("SnapToTexel keeps the edges of an odd extent on the grid", "[render][pixelperfect]")
+{
+	for (const float x : {0.0f, 0.03f, 1.7f, -2.31f})
+	{
+		const float leftEdgeTexels = SnapToTexel(x, 16.0f, 321) * 16.0f - 160.5f;
+		CHECK(leftEdgeTexels == Approx(std::round(leftEdgeTexels)));
+	}
+	CHECK(SnapToTexel(0.04f, 16.0f, 320) == Approx(0.0625f));
+}
+
+TEST_CASE("ComputePixelPerfectFrame fills a viewport that is a multiple of the reference", "[render][pixelperfect]")
+{
+	const PixelPerfectFrame f = ComputePixelPerfectFrame(1920, 1080, 320, 180);
+	CHECK(f.Scale == 6);
+	CHECK(f.TargetWidth == 320);
+	CHECK(f.TargetHeight == 180);
+	CHECK(f.OffsetX == 0);
+	CHECK(f.OffsetY == 0);
+}
+
+TEST_CASE("ComputePixelPerfectFrame letterboxes the remainder evenly", "[render][pixelperfect]")
+{
+	const PixelPerfectFrame f = ComputePixelPerfectFrame(1000, 700, 320, 180);
+	CHECK(f.Scale == 3);
+	CHECK(f.OffsetX == 20);
+	CHECK(f.OffsetY == 80);
+}
+
+TEST_CASE("ComputePixelPerfectFrame crops centred when the viewport is smaller", "[render][pixelperfect]")
+{
+	const PixelPerfectFrame f = ComputePixelPerfectFrame(301, 100, 320, 180);
+	CHECK(f.Scale == 1);
+	CHECK(f.TargetWidth == 320);
+	CHECK(f.OffsetX == -10);
+	CHECK(f.OffsetY == -40);
+}
+
+TEST_CASE("ComputePixelPerfectFrame derives an unset axis as an even texel count", "[render][pixelperfect]")
+{
+	const PixelPerfectFrame f = ComputePixelPerfectFrame(1925, 1085, 0, 180);
+	CHECK(f.Scale == 6);
+	CHECK(f.TargetWidth == 320);
+	CHECK(f.TargetHeight == 180);
+	CHECK(f.OffsetX == 2);
+	CHECK(f.OffsetY == 2);
+	CHECK(ComputePixelPerfectFrame(1925, 1085, 320, 0).TargetHeight == 180);
+}
+
+TEST_CASE("ComputePixelPerfectFrame bounds an absurd reference", "[render][pixelperfect]")
+{
+	CHECK(ComputePixelPerfectFrame(1920, 1080, 1e9f, 180).TargetWidth == 8192);
+	CHECK_FALSE(HasReferenceResolution(0.0f, 0.5f));
+	CHECK(HasReferenceResolution(0.0f, 180.0f));
+}
+
+TEST_CASE("ImageRectOf is the upscaled image for a reference camera, else the viewport", "[render][pixelperfect]")
+{
+	CameraComponent cam;
+	cam.Projection = CameraComponent::ProjectionType::Orthographic;
+	cam.RenderPath = CameraComponent::RenderPathType::Canvas2D;
+	cam.ReferenceResolution = {320.0f, 180.0f};
+
+	// Off until PixelsPerUnit is set.
+	CameraImageRect rect = ImageRectOf(cam, {1000.0f, 700.0f});
+	CHECK(rect.Offset.x == 0.0f);
+	CHECK(rect.Size.x == 1000.0f);
+	CHECK(rect.Size.y == 700.0f);
+
+	cam.PixelsPerUnit = 16.0f;
+	rect = ImageRectOf(cam, {1000.0f, 700.0f});
+	CHECK(rect.Offset.x == 20.0f);
+	CHECK(rect.Offset.y == 80.0f);
+	CHECK(rect.Size.x == 960.0f);
+	CHECK(rect.Size.y == 540.0f);
+
+	cam.RenderPath = CameraComponent::RenderPathType::Scene3D;
+	CHECK(ImageRectOf(cam, {1000.0f, 700.0f}).Size.x == 1000.0f);
 }
