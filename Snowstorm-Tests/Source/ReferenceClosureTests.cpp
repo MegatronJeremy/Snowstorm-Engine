@@ -2,6 +2,8 @@
 
 #include "Snowstorm/Assets/ReferenceClosure.hpp"
 
+#include <filesystem>
+#include <fstream>
 #include <nlohmann/json.hpp>
 
 using namespace Snowstorm;
@@ -150,6 +152,21 @@ TEST_CASE("A shared material is walked once and a failed load is reported", "[re
 	CHECK(c.Unresolved[0].find("gone.ssmat") != std::string::npos);
 }
 
+TEST_CASE("A material naming an unregistered texture is reported once", "[referenceclosure]")
+{
+	Fixture f;
+	MaterialAsset mat;
+	mat.AlbedoTexture = AssetHandle(1234);
+	mat.EmissiveTexture = AssetHandle(1234);
+	const AssetHandle matH = f.AddMaterial("/Game/m/dangling.ssmat", mat);
+
+	const auto c = f.Walk(Scene(R"({"Snowstorm::MaterialComponent":{"$asset":")" + matH.ToString() + R"("}})"));
+
+	REQUIRE(c.Unresolved.size() == 1);
+	CHECK(c.Unresolved[0].find("dangling.ssmat") != std::string::npos);
+	CHECK(c.Unresolved[0].find("1234") != std::string::npos);
+}
+
 TEST_CASE("Closures accumulate across scenes without duplicates", "[referenceclosure]")
 {
 	Fixture f;
@@ -171,4 +188,71 @@ TEST_CASE("A malformed scene yields an empty closure", "[referenceclosure]")
 	Fixture f;
 	CHECK(f.Walk(nlohmann::json::parse("{}")).Meshes.empty());
 	CHECK(f.Walk(nlohmann::json::parse(R"({"Entities":[{"Name":"no components"},{"Components":[1]}]})")).Meshes.empty());
+}
+
+TEST_CASE("The report lists each reached asset by path, sorted, with texture roles", "[referenceclosure]")
+{
+	Fixture f;
+	const AssetHandle albedo = f.Add("/Game/t/b.png", AssetType::Texture);
+	const AssetHandle mesh = f.Add("/Game/meshes/a.obj", AssetType::Mesh);
+	f.Add("/Game/t/unused.png", AssetType::Texture);
+	MaterialAsset mat;
+	mat.AlbedoTexture = albedo;
+	const AssetHandle mh = f.AddMaterial("/Game/m.ssmat", mat);
+	const auto c = f.Walk(Scene(R"({"Snowstorm::MeshComponent":{"$asset":")" + mesh.ToString() + R"("},"Snowstorm::MaterialComponent":{"$asset":")" + mh.ToString() + R"("}})"));
+
+	const std::string report = FormatClosureReport(c, f.Registry);
+	CHECK(report.find("meshes 1\nmaterials 1\ntextures 1\n") == 0);
+	CHECK(report.find("mesh /Game/meshes/a.obj\n") != std::string::npos);
+	CHECK(report.find("texture /Game/t/b.png [albedo]\n") != std::string::npos);
+	CHECK(report.find("unused.png") == std::string::npos);
+	CHECK(report == FormatClosureReport(c, f.Registry));
+}
+
+TEST_CASE("Project paths resolve /Game against the asset directory and refuse other mounts", "[referenceclosure]")
+{
+	const std::filesystem::path assets = "proj/assets";
+	CHECK(ResolveProjectAssetPath(assets, "/Game/materials/m.ssmat") == assets / "materials/m.ssmat");
+	CHECK(ResolveProjectAssetPath(assets, "assets/materials/m.ssmat") == std::filesystem::path("proj") / "assets/materials/m.ssmat");
+	CHECK(ResolveProjectAssetPath(assets, "/Engine/Shaders/X.hlsl").empty());
+}
+
+TEST_CASE("The Sandbox Sponza scene reaches its meshes and materials with nothing unresolved", "[referenceclosure]")
+{
+	const std::filesystem::path assets = std::filesystem::path(SS_REPO_ROOT) / "Projects/Sandbox/assets";
+	ReferenceClosure c;
+	REQUIRE(ComputeProjectClosure(assets, assets / "AssetRegistry.json", {assets / "scenes/Sponza.world"}, c));
+
+	CHECK(c.Unresolved.empty());
+	CHECK(c.Meshes.size() == 25);
+	CHECK(c.Materials.size() == 25);
+	CHECK(c.Textures.size() >= 60);
+	CHECK_FALSE(c.Shaders.empty());
+	for (const uint64_t t : c.Textures)
+		CHECK(c.TextureRoles.contains(t));
+}
+
+TEST_CASE("A scene file that does not exist is reported, not skipped", "[referenceclosure]")
+{
+	const std::filesystem::path assets = std::filesystem::path(SS_REPO_ROOT) / "Projects/Sandbox/assets";
+	ReferenceClosure c;
+	REQUIRE(ComputeProjectClosure(assets, assets / "AssetRegistry.json", {assets / "scenes/DoesNotExist.world"}, c));
+	REQUIRE(c.Unresolved.size() == 1);
+	CHECK(c.Unresolved[0].find("DoesNotExist.world") != std::string::npos);
+}
+
+TEST_CASE("A material file that is not JSON is reported as unresolved", "[referenceclosure]")
+{
+	const std::filesystem::path assets = std::filesystem::temp_directory_path() / "ss_closure_badmat/assets";
+	std::filesystem::create_directories(assets);
+	std::ofstream(assets / "bad.ssmat") << "{ not json";
+	std::ofstream(assets / "AssetRegistry.json") << R"({"Assets":[{"Handle":"42","Path":"/Game/bad.ssmat","Type":"Material"}]})";
+	std::ofstream(assets / "s.world") << R"({"Entities":[{"Components":{"Snowstorm::MaterialComponent":{"$asset":"42"}}}]})";
+
+	ReferenceClosure c;
+	REQUIRE(ComputeProjectClosure(assets, assets / "AssetRegistry.json", {assets / "s.world"}, c));
+	std::filesystem::remove_all(assets.parent_path());
+
+	REQUIRE(c.Unresolved.size() == 1);
+	CHECK(c.Unresolved[0].find("bad.ssmat") != std::string::npos);
 }
