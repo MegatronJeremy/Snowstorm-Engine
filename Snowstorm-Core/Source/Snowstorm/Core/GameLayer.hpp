@@ -3,6 +3,7 @@
 #include "Snowstorm/Core/Base.hpp"
 #include "Snowstorm/Core/Layer.hpp"
 #include "Snowstorm/Core/Timestep.hpp"
+#include "Snowstorm/Systems/SceneReadiness.hpp"
 #include "Snowstorm/Utility/UUID.hpp"
 
 #include <functional>
@@ -51,6 +52,7 @@ namespace Snowstorm
 
 		Ref<World> m_World;
 		bool m_Cooking = false;
+		SceneReadiness m_Readiness;
 		std::string m_ScenePath;
 		std::function<void(World&)> m_RegisterGameSystems;
 		std::string m_DefaultProject;

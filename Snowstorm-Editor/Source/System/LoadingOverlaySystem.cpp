@@ -3,7 +3,7 @@
 #include "Snowstorm/Assets/AssetManagerSingleton.hpp"
 #include "Snowstorm/Core/Application.hpp"
 #include "Snowstorm/Render/Shader.hpp"
-#include "Snowstorm/Systems/LoadProgress.hpp"
+#include "Snowstorm/Systems/LoadingStatus.hpp"
 
 #include <imgui.h>
 
@@ -17,9 +17,11 @@ namespace Snowstorm
 		const uint32_t assetPending = assets.PendingLoadCount();
 		const uint32_t shaderPending = shaderLib.PendingCompileCount();
 
-		if (assetPending == 0 && shaderPending == 0)
+		const LoadingStatus status = MakeLoadingStatus(
+		    shaderPending, shaderLib.PendingCompileTotal(), assetPending, assets.PendingLoadTotal());
+		if (!status.Visible())
 		{
-			return; // nothing loading or compiling — no overlay
+			return;
 		}
 
 		const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -32,28 +34,13 @@ namespace Snowstorm
 		    ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
 		    ImGuiWindowFlags_NoNav | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing;
 
-		const auto drawBar = [](const char* label, const uint32_t pending, const uint32_t total)
-		{
-			const LoadProgress p = MakeLoadProgress(pending, total);
-			if (p.Total == 0)
-			{
-				return;
-			}
-			ImGui::Text("%s %u / %u", label, p.Done, p.Total);
-			ImGui::ProgressBar(p.Fraction, ImVec2(260.0f, 0.0f));
-		};
-
 		if (ImGui::Begin("##LoadingOverlay", nullptr, flags))
 		{
-			// Shaders first: on a cold cache they're why the editor used to go white, and they gate whether
-			// anything can draw at all, so surface them above asset streaming.
-			if (shaderPending > 0)
+			for (uint32_t i = 0; i < status.Count; ++i)
 			{
-				drawBar("Compiling shaders...", shaderPending, shaderLib.PendingCompileTotal());
-			}
-			if (assetPending > 0)
-			{
-				drawBar("Loading assets...", assetPending, assets.PendingLoadTotal());
+				const auto& bar = status.Bars[i];
+				ImGui::Text("%s %u / %u", bar.Label, bar.Progress.Done, bar.Progress.Total);
+				ImGui::ProgressBar(bar.Progress.Fraction, ImVec2(260.0f, 0.0f));
 			}
 		}
 		ImGui::End();
