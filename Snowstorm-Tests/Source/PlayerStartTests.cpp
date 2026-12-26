@@ -76,7 +76,7 @@ TEST_CASE("PlayerStartComponent round-trips and an empty block loads enabled", "
 	CHECK(SelectSpawnPose(loaded.GetRegistry(), k_EditorPose).Position == glm::vec3{7.0f, 8.0f, 9.0f});
 
 	const Entity empty = SceneSerializer::DeserializeEntity(
-	    world, nlohmann::json::parse(R"({"UUID":"42","Name":"E","Components":{"PlayerStartComponent":{}}})"));
+	    world, nlohmann::json::parse(R"({"UUID":"42","Name":"E","Components":{"Snowstorm::PlayerStartComponent":{}}})"));
 	REQUIRE(empty);
 	REQUIRE(empty.HasComponent<PlayerStartComponent>());
 	CHECK(empty.GetComponent<PlayerStartComponent>().Enabled);

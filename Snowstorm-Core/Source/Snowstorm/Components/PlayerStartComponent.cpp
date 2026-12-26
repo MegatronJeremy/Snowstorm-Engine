@@ -10,7 +10,7 @@ namespace Snowstorm
 
 	RTTR_REGISTRATION
 	{
-		registration::class_<PlayerStartComponent>("PlayerStartComponent")
+		registration::class_<PlayerStartComponent>("Snowstorm::PlayerStartComponent")
 		    .property("Enabled", &PlayerStartComponent::Enabled);
 	}
 
