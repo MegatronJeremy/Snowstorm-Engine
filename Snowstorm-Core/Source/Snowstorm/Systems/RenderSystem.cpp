@@ -25,6 +25,8 @@
 #include "Snowstorm/Systems/ReflectionGeometrySingleton.hpp"
 #include "Snowstorm/Render/FrameGlobalPassGate.hpp"
 #include "Snowstorm/Render/LightClusterMath.hpp"
+#include "Snowstorm/Render/CameraPixelPerfect.hpp"
+#include "Snowstorm/Render/PixelPerfect.hpp"
 #include "Snowstorm/Render/RenderGraph.hpp"
 #include "Snowstorm/Render/Renderer.hpp"
 #include "Snowstorm/Render/RendererService.hpp"
@@ -768,14 +770,25 @@ namespace Snowstorm
 		const uint64_t frameCounter = fc.Renderer.GetFrameCounter();
 		const SpritePass::Batch batch = m_SpritePass.Stage(frameCounter, BuildSpriteInstances(draws));
 
-		// A second target object over the present image, so this viewport clears to its camera's colour
-		// without mutating the target the Scene3D chain and the editor share.
-		RenderTargetAttachment color = vpRT.PresentTarget->GetDesc().ColorAttachments[0];
+		// A reference resolution draws the sprites into a target of that size, upscaled into the present
+		// image below.
+		std::optional<PixelPerfectFrame> pixelFrame;
+		Ref<RenderTarget> spriteImage = vpRT.PresentTarget;
+		if ((pixelFrame = LowResFrame(*cam.Cam, static_cast<int>(vpRT.PresentTarget->GetWidth()),
+		                              static_cast<int>(vpRT.PresentTarget->GetHeight()))))
+		{
+			spriteImage = m_PixelUpscalePass.EnsureTarget(passSuffix, static_cast<uint32_t>(pixelFrame->TargetWidth),
+			                                              static_cast<uint32_t>(pixelFrame->TargetHeight));
+		}
+
+		// A second target object over the image, so this viewport clears to its camera's colour without
+		// mutating the target the Scene3D chain and the editor share.
+		RenderTargetAttachment color = spriteImage->GetDesc().ColorAttachments[0];
 		color.ClearColor = cam.Cam->BackgroundColor;
 		color.LoadOp = RenderTargetLoadOp::Clear;
 		RenderTargetDesc desc{};
-		desc.Width = vpRT.PresentTarget->GetWidth();
-		desc.Height = vpRT.PresentTarget->GetHeight();
+		desc.Width = spriteImage->GetWidth();
+		desc.Height = spriteImage->GetHeight();
 		desc.ColorAttachments = {color};
 		const Ref<RenderTarget> target = RenderTarget::Create(desc);
 
@@ -790,6 +803,11 @@ namespace Snowstorm
 		                  {
 			                  m_SpritePass.Draw(c, frameIndex, frameCounter, viewProjection, batch, format);
 		                  }});
+
+		if (pixelFrame)
+		{
+			m_PixelUpscalePass.AddToGraph(fc.Graph, passSuffix, frameIndex, *pixelFrame, vpRT.PresentTarget);
+		}
 
 		// Headless capture (#348): the same effect as the Scene3D chain, so the settle rule and the .npy layout
 		// cannot diverge. Its Sampled read of the present image orders it after Sprites.
