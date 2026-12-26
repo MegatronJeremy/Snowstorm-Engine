@@ -7,6 +7,7 @@
 #include <chrono>
 #include <fstream>
 #include <iterator>
+#include <latch>
 #include <string>
 #include <thread>
 
@@ -281,25 +282,40 @@ TEST_CASE("TextureCache: Save does not write through a temp name shared between 
 TEST_CASE("TextureCache: concurrent writers of one blob publish a whole blob", "[assets][texturecache]")
 {
 	Fixture f;
-	const CookedTexture a = MakeRgba8();
+	// Large enough that one Save takes several writes, so two writers sharing a file would interleave.
+	CookedTexture a = MakeRgba8();
+	a.Width = 256;
+	a.Height = 256;
+	a.Levels = {Pattern(256 * 256 * 4, 1)};
 	CookedTexture b = a;
-	for (size_t i = 0; i < b.Levels.size(); ++i)
-		b.Levels[i] = Pattern(b.Levels[i].size(), static_cast<uint8_t>(100 + i));
+	b.Levels = {Pattern(256 * 256 * 4, 100)};
 
-	// A Save may lose the rename to the other writer, so only the published bytes are checked.
-	const auto writeRepeatedly = [&f](const CookedTexture& tex)
+	// Loads race the other writer, since a later solo Save would hide a torn blob. A load may miss while the blob
+	// is being replaced, but whatever does load has to be one writer's bytes in full.
+	std::latch start(2);
+	std::atomic<int> loads{0};
+	std::atomic<int> torn{0};
+	std::thread other(
+	    [&]
+	    {
+		    start.arrive_and_wait();
+		    for (int i = 0; i < 100; ++i)
+			    (void)TextureCacheIO::Save(f.Handle, f.Source, b, f.Key);
+	    });
+	start.arrive_and_wait();
+	for (int i = 0; i < 100; ++i)
 	{
-		for (int i = 0; i < 100; ++i)
-			(void)TextureCacheIO::Save(f.Handle, f.Source, tex, f.Key);
-	};
-	std::thread other(writeRepeatedly, std::cref(b));
-	writeRepeatedly(a);
+		(void)TextureCacheIO::Save(f.Handle, f.Source, a, f.Key);
+		if (const auto loaded = TextureCacheIO::Load(f.Handle, f.Source, f.Key))
+		{
+			++loads;
+			torn += loaded->Levels != a.Levels && loaded->Levels != b.Levels ? 1 : 0;
+		}
+	}
 	other.join();
-	REQUIRE(TextureCacheIO::Save(f.Handle, f.Source, a, f.Key));
 
-	const auto loaded = TextureCacheIO::Load(f.Handle, f.Source, f.Key);
-	REQUIRE(loaded.has_value());
-	CheckSame(*loaded, a);
+	CHECK(loads > 0);
+	CHECK(torn == 0);
 	CHECK(f.TempCount() == 0);
 }
 
