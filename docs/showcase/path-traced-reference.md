@@ -77,6 +77,7 @@ The two temporal metrics disagree usefully: `rtgi` has the best tFLIP (0.0081, t
 - The motion baselines exist for the 9070 XT only.
 - The reference is unbiased but finite: after enough accumulation frames it is converged for these scenes, not exact. `--ref-frames` sets it, and `--fresh-ref` is needed after a change that could move the reference itself.
 - `render.pathtrace.emissivenee` (off by default) samples emissive triangles directly and MIS-weights them against BSDF hits, which changes convergence of emitter-lit regions only, not the converged image. No convergence or baseline numbers exist for it yet.
+- `render.pathtrace.validreflection` (off by default) bends the specular shading normal so that the mirror reflection stays above the geometric surface at grazing glossy edges. With a warm shader cache it does not brighten the mean. No image shows its effect on a grazing glossy surface, and its frame cost is unmeasured.
 
 ## Reproduce
 
