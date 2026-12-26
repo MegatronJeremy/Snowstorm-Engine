@@ -295,23 +295,21 @@ TEST_CASE("TextureCache: concurrent writers of one blob publish a whole blob", "
 	std::latch start(2);
 	std::atomic<int> loads{0};
 	std::atomic<int> torn{0};
-	std::thread other(
-	    [&]
-	    {
-		    start.arrive_and_wait();
-		    for (int i = 0; i < 100; ++i)
-			    (void)TextureCacheIO::Save(f.Handle, f.Source, b, f.Key);
-	    });
-	start.arrive_and_wait();
-	for (int i = 0; i < 100; ++i)
+	const auto writeAndCheck = [&](const CookedTexture& tex)
 	{
-		(void)TextureCacheIO::Save(f.Handle, f.Source, a, f.Key);
-		if (const auto loaded = TextureCacheIO::Load(f.Handle, f.Source, f.Key))
+		start.arrive_and_wait();
+		for (int i = 0; i < 100; ++i)
 		{
-			++loads;
-			torn += loaded->Levels != a.Levels && loaded->Levels != b.Levels ? 1 : 0;
+			(void)TextureCacheIO::Save(f.Handle, f.Source, tex, f.Key);
+			if (const auto loaded = TextureCacheIO::Load(f.Handle, f.Source, f.Key))
+			{
+				++loads;
+				torn += loaded->Levels != a.Levels && loaded->Levels != b.Levels ? 1 : 0;
+			}
 		}
-	}
+	};
+	std::thread other(writeAndCheck, std::cref(b));
+	writeAndCheck(a);
 	other.join();
 
 	CHECK(loads > 0);
