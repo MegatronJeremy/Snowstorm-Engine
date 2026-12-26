@@ -59,6 +59,22 @@ def test_exe_failure_propagates():
         assert _main(["--exe", "/g/Game.exe"]) == 1
 
 
+def test_sprite_atlas_target_listed_and_scene_valid():
+    import json
+    root = Path(__file__).resolve().parent.parent
+    target = next(t for t in st.TARGETS if t[0] == "SpriteAtlas")
+    assert not st.missing_scenes(root, [target])
+    world = json.loads((root / target[2]).read_text())
+    sprites = [e["Components"]["Snowstorm::SpriteComponent"] for e in world["Entities"]
+               if "Snowstorm::SpriteComponent" in e["Components"]]
+    rects = {tuple(s["Rect"]) for s in sprites}
+    assert len([r for r in rects if r[2] > 0 and r[3] > 0]) >= 9
+    assert any(r[2] == 0 for r in rects)
+    assert any(s["FlipX"] for s in sprites) and any(s["FlipY"] for s in sprites)
+    assert {s["Texture"] for s in sprites} == {"15489220767351234531"}  # RPGpack_sheet_2X.png
+    assert any(r[0] + r[2] == 2560 and r[1] + r[3] == 1664 for r in rects)
+
+
 if __name__ == "__main__":
     failed = 0
     for n, f in sorted(globals().items()):
