@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+
 #include "Snowstorm/Assets/UnreferencedEviction.hpp"
 #include "Snowstorm/Lighting/LightingUniforms.hpp"
 #include "Snowstorm/Render/Buffer.hpp"
@@ -8,8 +10,6 @@
 #include "Snowstorm/Render/RenderGraph.hpp"
 #include "Snowstorm/Render/Sampler.hpp"
 #include "Snowstorm/Render/Texture.hpp"
-
-#include <array>
 
 namespace Snowstorm
 {
