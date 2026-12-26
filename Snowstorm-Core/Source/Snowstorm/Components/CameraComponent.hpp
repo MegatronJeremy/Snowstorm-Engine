@@ -43,10 +43,10 @@ namespace Snowstorm
 		float OrthographicNear = -10.0f;
 		float OrthographicFar = 10.0f;
 
-		// Pixel-perfect Canvas2D (#340). PixelsPerUnit 0 is off. On, the view height is derived from the
-		// viewport so each texel spans a whole number of screen pixels (the largest integer scale at which
-		// ReferenceResolution fits; an axis of 0 does not constrain), OrthographicSize is ignored, and the
-		// camera position is snapped to the texel grid.
+		// Pixel-perfect Canvas2D (#340). PixelsPerUnit 0 is off. On, each texel spans a whole number of screen
+		// pixels, OrthographicSize is ignored and the camera position is snapped to the texel grid. With a
+		// ReferenceResolution (an axis of 0 does not constrain) the sprites render at that size and are upscaled
+		// by the largest integer that fits, letterboxed.
 		float PixelsPerUnit = 0.0f;
 		glm::vec2 ReferenceResolution{0.0f, 0.0f};
 
