@@ -1,5 +1,7 @@
 #include "VulkanTlas.hpp"
 
+#include "VulkanBindlessManager.hpp"
+
 #include "Snowstorm/Core/Base.hpp"
 #include "Snowstorm/Core/EngineCVars.hpp"
 #include "Snowstorm/Core/Log.hpp"
@@ -72,19 +74,11 @@ namespace Snowstorm
 
 	VulkanTlas::~VulkanTlas()
 	{
+		RetireAccelStruct();
 		RetireVulkanObject(
-		    [device = GetVulkanDevice(), allocator = GetAllocator(), as = m_AccelStruct, asBuffer = m_AsBuffer,
-		     asAllocation = m_AsAllocation, instBuffer = m_InstanceBuffer, instAllocation = m_InstanceAllocation,
+		    [allocator = GetAllocator(), instBuffer = m_InstanceBuffer, instAllocation = m_InstanceAllocation,
 		     scratchBuffer = m_ScratchBuffer, scratchAllocation = m_ScratchAllocation]
 		    {
-			    if (as != VK_NULL_HANDLE)
-			    {
-				    vkDestroyAccelerationStructureKHR(device, as, nullptr);
-			    }
-			    if (asBuffer != VK_NULL_HANDLE)
-			    {
-				    vmaDestroyBuffer(allocator, asBuffer, asAllocation);
-			    }
 			    if (instBuffer != VK_NULL_HANDLE)
 			    {
 				    vmaDestroyBuffer(allocator, instBuffer, instAllocation);
@@ -96,19 +90,23 @@ namespace Snowstorm
 		    });
 	}
 
-	void VulkanTlas::Destroy()
+	void VulkanTlas::RetireAccelStruct()
 	{
-		if (m_AccelStruct != VK_NULL_HANDLE)
+		if (m_AccelStruct == VK_NULL_HANDLE)
 		{
-			vkDestroyAccelerationStructureKHR(GetVulkanDevice(), m_AccelStruct, nullptr);
-			m_AccelStruct = VK_NULL_HANDLE;
+			return;
 		}
-		if (m_AsBuffer != VK_NULL_HANDLE)
-		{
-			vmaDestroyBuffer(GetAllocator(), m_AsBuffer, m_AsAllocation);
-			m_AsBuffer = VK_NULL_HANDLE;
-			m_AsAllocation = nullptr;
-		}
+		VulkanBindlessManager::Get().ForgetAccelerationStructure(m_AccelStruct);
+		RetireVulkanObject(
+		    [device = GetVulkanDevice(), allocator = GetAllocator(), as = m_AccelStruct, asBuffer = m_AsBuffer,
+		     asAllocation = m_AsAllocation]
+		    {
+			    vkDestroyAccelerationStructureKHR(device, as, nullptr);
+			    vmaDestroyBuffer(allocator, asBuffer, asAllocation);
+		    });
+		m_AccelStruct = VK_NULL_HANDLE;
+		m_AsBuffer = VK_NULL_HANDLE;
+		m_AsAllocation = nullptr;
 	}
 
 	void VulkanTlas::Build(const std::vector<TLASInstance>& instances)
@@ -117,12 +115,9 @@ namespace Snowstorm
 		const uint32_t count = static_cast<uint32_t>(instances.size());
 		m_InstanceCount = count;
 
-		// The drain cannot become a retire: the bindless TLAS binding (2) is PARTIALLY_BOUND but not
-		// UPDATE_AFTER_BIND (acceleration structures cannot be), so WriteAccelerationStructure after this Build
-		// requires that no pending command buffer uses the set. The instance and scratch buffers are not the
-		// reason: ImmediateSubmit fences, so the GPU is done with them when Build returns.
-		vkDeviceWaitIdle(device);
-		Destroy();
+		// Frames in flight may still trace the previous AS, so it is retired. The instance and scratch buffers
+		// are reused in place: ImmediateSubmit fences, so the GPU is done with them when Build returns.
+		RetireAccelStruct();
 
 		// 1. Fill the host-visible instance array. Vulkan wants a row-major 3x4 (transform[row][col]); glm is
 		//    column-major, so transpose the upper 3x4 of each world matrix.
@@ -180,7 +175,7 @@ namespace Snowstorm
 		vkGetAccelerationStructureBuildSizesKHR(device, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
 		                                        &buildInfo, &count, &sizeInfo);
 
-		// AS storage is freed+recreated every Build (Destroy() nulls m_AsBuffer above), so a throwaway
+		// AS storage is recreated every Build (RetireAccelStruct nulls m_AsBuffer above), so a throwaway
 		// zero capacity forces a fresh allocation each call.
 		VkDeviceSize asCapacity = 0;
 		EnsureBuffer(sizeInfo.accelerationStructureSize, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR,

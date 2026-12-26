@@ -371,6 +371,16 @@
       "Type": "Material"
     },
     {
+      "Handle": "11409551862734950002",
+      "Path": "/Game/materials/EmitterCool.ssmat",
+      "Type": "Material"
+    },
+    {
+      "Handle": "11409551862734950001",
+      "Path": "/Game/materials/EmitterWarm.ssmat",
+      "Type": "Material"
+    },
+    {
       "Handle": "13869174114393927166",
       "Path": "/Game/materials/Mandelbrot.ssmat",
       "Type": "Material"

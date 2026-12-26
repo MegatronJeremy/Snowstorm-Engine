@@ -3,6 +3,7 @@
 #include "Snowstorm/Core/Base.hpp"
 #include "Snowstorm/ECS/Singleton.hpp"
 #include "Snowstorm/Math/Math.hpp"
+#include "Snowstorm/Render/FrameSlotRing.hpp"
 
 #include <cstdint>
 
@@ -63,14 +64,14 @@ namespace Snowstorm
 	class ReflectionGeometrySingleton final : public Singleton
 	{
 	public:
-		Ref<Buffer> Table;         // device-address storage buffer of GeometryRecord[]; grown as needed
-		uint32_t Capacity = 0;     // records the current Table can hold
-		uint64_t TableAddress = 0; // Table's GPU device address (0 = no table this frame)
+		// Device-address storage buffers of GeometryRecord[], grown as needed. A ring because frames in flight
+		// read the published one by address while a rebuild writes the next.
+		FrameSlotRing<Ref<Buffer>> Tables;
+		uint64_t TableAddress = 0; // the published table's GPU device address (0 = no table this frame)
 
 		// Emissive triangle list for path-tracer next-event estimation (render.pathtrace.emissivenee): GpuTriangle[]
 		// by device address. Count 0 = no list (off, no emitters, or too many triangles).
-		Ref<Buffer> EmissiveTable;
-		uint32_t EmissiveCapacity = 0;
+		FrameSlotRing<Ref<Buffer>> EmissiveTables;
 		uint64_t EmissiveAddress = 0;
 		uint32_t EmissiveCount = 0;
 	};
