@@ -22,6 +22,8 @@
 #include "Snowstorm/Render/Pipeline.hpp"
 #include "Snowstorm/Assets/MaterialAssetIO.hpp"
 #include "Snowstorm/Render/ShaderParams.hpp"
+#include <algorithm>
+#include <chrono>
 #include <format>
 #include <fstream>
 #include "Snowstorm/Utility/EnginePaths.hpp"
@@ -667,15 +669,22 @@ namespace Snowstorm
 			texBatch.swap(m_CompletedTextures);
 		}
 
-		// Per-frame GPU-finalize budget (see the texture note below): each mesh Buffer::Create is a staging
-		// copy + vkQueueWaitIdle, so finalizing all 25 Sponza meshes in one frame is a ~second-long stall.
-		// Cap and re-queue the remainder.
+		// Each upload is a staging copy plus a fence wait (and a mip blit for textures), so finalizing a
+		// whole scene's batch in one frame stalls it long enough for the OS to report the window as not
+		// responding. Uploads vary by orders of magnitude in size, hence a time budget rather than a count.
+		// The budget bounds upload cost only while uploads block, since it measures CPU wall time.
+		const auto finalizeStart = std::chrono::steady_clock::now();
+		const auto elapsedMs = [finalizeStart]
+		{
+			return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - finalizeStart).count();
+		};
+		const double budgetMs = CVars::AssetFinalizeBudgetMs.Get();
 
 		size_t meshDone = 0;
 		if (!meshBatch.empty())
 		{
 			auto& meshLib = Application::Get().GetServiceManager().GetService<MeshLibrary>();
-			for (; meshDone < AssetLoadRule::FinalizeCount(meshBatch.size(), AssetLoadRule::kMaxMeshFinalizePerFrame); ++meshDone)
+			for (; AssetLoadRule::CanFinalizeNext(meshDone, meshBatch.size(), meshDone, elapsedMs(), budgetMs); ++meshDone)
 			{
 				CompletedMeshLoad& done = meshBatch[meshDone];
 				m_InFlightMeshes.erase(done.Handle.Value());
@@ -732,15 +741,8 @@ namespace Snowstorm
 			}
 		}
 
-		// Budget GPU finalization per frame. Each texture upload is a staging copy + mip blit + a
-		// vkQueueWaitIdle, so finalizing all of Sponza's ~69 textures in ONE frame produces a single
-		// ~1s frame — long enough for the OS to flag the window "not responding" and too fast for the
-		// loading bar to ever show. Cap the count per call and re-queue the rest for the next frame, so
-		// the work spreads over ~N/budget frames: the app keeps pumping (responsive) and the overlay is
-		// visible while pending drains. Meshes are cheaper but budgeted too for the same reason.
-
 		size_t texDone = 0;
-		for (; texDone < AssetLoadRule::FinalizeCount(texBatch.size(), AssetLoadRule::kMaxTextureFinalizePerFrame); ++texDone)
+		for (; AssetLoadRule::CanFinalizeNext(texDone, texBatch.size(), meshDone + texDone, elapsedMs(), budgetMs); ++texDone)
 		{
 			CompletedTextureLoad& done = texBatch[texDone];
 			m_InFlightTextures.erase(done.Key);
