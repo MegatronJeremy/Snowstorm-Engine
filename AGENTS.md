@@ -85,7 +85,7 @@ Area guidance lives next to the code it concerns. These files are part of the ag
 | Touching | Read |
 |---|---|
 | a test or gate, perf or quality measurement, tuning, the benchmark route | [`Scripts/README.md`](Scripts/README.md) |
-| the renderer: descriptor sets, texture cook, shadows, alpha mode, 2D, shader hot-reload, IBL, tuning CVars | [`Snowstorm-Core/Source/Snowstorm/Render/README.md`](Snowstorm-Core/Source/Snowstorm/Render/README.md) |
+| the renderer: descriptor sets, texture cook, shadows, alpha mode, 2D, shader hot-reload, loading status, IBL, tuning CVars | [`Snowstorm-Core/Source/Snowstorm/Render/README.md`](Snowstorm-Core/Source/Snowstorm/Render/README.md) |
 | audio | [`Snowstorm-Core/Source/Snowstorm/Audio/README.md`](Snowstorm-Core/Source/Snowstorm/Audio/README.md) |
 | `Games/`, or how a game links and registers | [`Games/README.md`](Games/README.md) |
 | editor play modes, project selection | [`Snowstorm-Editor/README.md`](Snowstorm-Editor/README.md) |
@@ -163,7 +163,7 @@ the commit, or move the reference machine deliberately.
 
 ## Reference closure
 
-`Assets/ReferenceClosure.hpp` computes what a set of scenes reaches (#354): meshes, materials, textures with the role they cook as, audio and fragment shaders. A handle is any decimal string in the scene JSON that the registry knows, so a new component with an asset handle needs no table edit. `ComputeProjectClosure(assetDir, registryFile, scenes, closure)` runs it over a project on disk with no device and no active `Project` (`/Game/x` resolves to `<assetDir>/x`). A scene or material that cannot be read lands in `Unresolved`. `FormatClosureReport` prints a sorted, diffable listing. `ReferenceClosureTests` pin Sandbox's Sponza closure (25 meshes, 25 materials). Not yet wired into a tool: the `Tools/AssetCook` CLI, the CPU producers and the stage step are later PRs of the #354 plan. Built and run only by CI.
+`Assets/ReferenceClosure.hpp` computes what a set of scenes reaches (#354): meshes, materials, textures with the role they cook as, audio and fragment shaders. A handle is any decimal string in the scene JSON that the registry knows, so a new component with an asset handle needs no table edit. `ComputeProjectClosure(assetDir, registryFile, scenes, closure)` runs it over a project on disk with no device and no active `Project` (`/Game/x` resolves to `<assetDir>/x`). A scene or material that cannot be read, or a material naming an unregistered texture, lands in `Unresolved`. `FormatClosureReport` prints a sorted, diffable listing. `ReferenceClosureTests` pin Sandbox's Sponza closure (25 meshes, 25 materials). `AssetCook --list --project <file.ssproj> [--scene <path>]...` (`Tools/AssetCook`, built with the engine) prints that listing for the project's `StartScene` or the given scenes, and exits 1 on anything unresolved. The CTest `assetcook_list_sponza` pins Sponza's counts. The CPU producers and the stage step are not built. Built and run only by CI.
 
 ## Staging a runnable build
 
