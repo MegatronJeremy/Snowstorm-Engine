@@ -379,7 +379,10 @@ namespace Snowstorm
 		for (size_t i = 0; i < name.size(); ++i)
 		{
 			const unsigned char ch = static_cast<unsigned char>(name[i]);
-			if (i > 0 && std::isupper(ch) &&
+			// The D of "Light2D" belongs to the digit, so only a capitalised word splits after one.
+			const bool dimensionSuffix = i > 0 && std::isdigit(static_cast<unsigned char>(name[i - 1])) &&
+			                             (i + 1 == name.size() || !std::islower(static_cast<unsigned char>(name[i + 1])));
+			if (i > 0 && std::isupper(ch) && !dimensionSuffix &&
 			    !std::isupper(static_cast<unsigned char>(name[i - 1])))
 			{
 				out.push_back(' ');
