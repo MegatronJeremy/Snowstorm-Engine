@@ -116,6 +116,9 @@ namespace Snowstorm
 		// as they're extracted from the RenderViewport monolith (#120).
 		void BuildViewportEffects();
 
+		// Hands the present pass this frame's loading bars (#84). The editor draws its own with ImGui.
+		void UpdateLoadingBars();
+
 		// Frame-global shadow phase (owns the shared ShadowPass + its atlas targets). Delegated to from Execute.
 		ShadowRenderer m_ShadowRenderer;
 
