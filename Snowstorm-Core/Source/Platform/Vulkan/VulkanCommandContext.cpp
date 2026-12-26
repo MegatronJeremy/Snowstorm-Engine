@@ -418,6 +418,24 @@ namespace Snowstorm
 		vkCmdSetScissor(m_CommandBuffer, 0, 1, &scissor);
 	}
 
+	void VulkanCommandContext::ClearColorRect(const glm::vec4& color, const uint32_t x, const uint32_t y,
+	                                          const uint32_t width, const uint32_t height)
+	{
+		SS_CORE_ASSERT(m_IsRendering, "ClearColorRect called outside a render pass");
+
+		VkClearAttachment attachment{};
+		attachment.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		attachment.colorAttachment = 0;
+		attachment.clearValue.color = {{color.r, color.g, color.b, color.a}};
+
+		const VkClearRect rect{
+		    .rect = {.offset = {static_cast<int32_t>(x), static_cast<int32_t>(y)}, .extent = {width, height}},
+		    .baseArrayLayer = 0,
+		    .layerCount = 1};
+
+		vkCmdClearAttachments(m_CommandBuffer, 1, &attachment, 1, &rect);
+	}
+
 	void VulkanCommandContext::BindPipeline(const Ref<Pipeline>& pipeline)
 	{
 		SS_CORE_ASSERT(pipeline, "BindPipeline called with null pipeline");
