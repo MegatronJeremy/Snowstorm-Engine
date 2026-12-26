@@ -7,6 +7,7 @@
 // included by ViewportEffects.cpp, where its effect lives — not pulled through this header.
 #include "Snowstorm/Render/IBLInvalidation.hpp"
 #include "Snowstorm/Render/Passes/IBLBakePass.hpp"
+#include "Snowstorm/Render/Passes/Light2DPass.hpp"
 #include "Snowstorm/Render/Passes/PostProcessPass.hpp"
 #include "Snowstorm/Render/Passes/PresentPass.hpp"
 #include "Snowstorm/Render/Passes/SkyPass.hpp"
@@ -112,6 +113,11 @@ namespace Snowstorm
 		void RenderCanvas2D(FrameContext& fc, const CameraPick& cam, const RenderTargetComponent& vpRT,
 		                    const std::string& passSuffix);
 
+		// Gathers the 2D lights and adds the Lights2D pass that fills this viewport's light buffer, sized to a
+		// sprite target of width x height (times render.lights2d.scale). Only for a frame with lit sprites.
+		[[nodiscard]] Ref<Texture> AddLights2D(FrameContext& fc, const glm::mat4& viewProjection,
+		                                       const std::string& passSuffix, uint32_t width, uint32_t height);
+
 		// Build the ordered per-viewport effect list once (lazy, on first RenderViewport). Effects are added
 		// as they're extracted from the RenderViewport monolith (#120).
 		void BuildViewportEffects();
@@ -137,6 +143,8 @@ namespace Snowstorm
 		PresentPass m_PresentPass;
 
 		SpritePass m_SpritePass;
+		Light2DPass m_Light2DPass;
+		bool m_Warned2DLightCap = false;
 
 		// The ordered per-viewport effect chain (#120). Built once (BuildViewportEffects); RenderViewport runs
 		// it: for each effect, if ShouldRun, Contribute. Effects are migrated into this list one increment at a
