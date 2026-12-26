@@ -40,6 +40,8 @@ namespace Snowstorm
 		                 float minDepth = 0.0f, float maxDepth = 1.0f) override;
 		void SetScissor(uint32_t x, uint32_t y, uint32_t width, uint32_t height) override;
 
+		void ClearColorRect(const glm::vec4& color, uint32_t x, uint32_t y, uint32_t width, uint32_t height) override;
+
 		void BindPipeline(const Ref<Pipeline>& pipeline) override;
 
 		void BindDescriptorSet(const Ref<DescriptorSet>& descriptorSet, uint32_t setIndex) override;
