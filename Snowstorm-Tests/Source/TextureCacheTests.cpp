@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Snowstorm/Assets/TextureCache.hpp"
+#include "Snowstorm/Utility/Hash.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -13,13 +14,14 @@ namespace fs = std::filesystem;
 
 namespace
 {
-	// The blob path is fixed under the engine root, so each fixture takes a fresh random handle and removes
-	// its blob (and temp file) on exit.
+	// Blobs live under the engine root and are named by source content, so each fixture writes unique bytes
+	// and removes its blob on exit.
 	struct Fixture
 	{
 		fs::path Dir;
 		fs::path Source;
-		AssetHandle Handle;
+		std::string Unique;
+		fs::path Blob;
 		TextureCookKey Key{static_cast<uint8_t>(TextureRole::Albedo), 1, 2, kTextureEncoderRevision};
 
 		Fixture()
@@ -29,31 +31,29 @@ namespace
 			fs::remove_all(Dir);
 			fs::create_directories(Dir);
 			Source = Dir / "source.png";
+			Unique = Dir.filename().string() + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
 			WriteSource("pixels-v1");
+			Blob = TextureCacheIO::GetCachePath(HashFileContents(Source), Key);
 		}
 
 		~Fixture()
 		{
 			std::error_code ec;
 			fs::remove_all(Dir, ec);
-			fs::remove(BlobPath(), ec);
-			fs::remove(BlobPath().string() + ".tmp", ec);
-			fs::remove_all(BlobPath().string() + ".tmp", ec);
+			fs::remove(Blob, ec);
 		}
 
-		fs::path BlobPath() const { return TextureCacheIO::GetCachePath(Handle, static_cast<TextureRole>(Key.Role)); }
-
-		void WriteSource(const std::string& text) const { std::ofstream(Source, std::ios::binary) << text; }
+		void WriteSource(const std::string& text) const { std::ofstream(Source, std::ios::binary) << Unique << text; }
 
 		std::vector<char> ReadBlob() const
 		{
-			std::ifstream in(BlobPath(), std::ios::binary);
+			std::ifstream in(Blob, std::ios::binary);
 			return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 		}
 
 		void WriteBlob(const std::vector<char>& bytes) const
 		{
-			std::ofstream out(BlobPath(), std::ios::binary | std::ios::trunc);
+			std::ofstream out(Blob, std::ios::binary | std::ios::trunc);
 			out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
 		}
 	};
@@ -104,9 +104,9 @@ TEST_CASE("TextureCache round trips a multi-level RGBA8 chain", "[assets][textur
 {
 	Fixture f;
 	const CookedTexture src = MakeRgba8();
-	REQUIRE(TextureCacheIO::Save(f.Handle, f.Source, src, f.Key));
+	REQUIRE(TextureCacheIO::Save(f.Source, src, f.Key));
 
-	const auto loaded = TextureCacheIO::Load(f.Handle, f.Source, f.Key);
+	const auto loaded = TextureCacheIO::Load(f.Source, f.Key);
 	REQUIRE(loaded.has_value());
 	CheckSame(*loaded, src);
 	CHECK(loaded->MipLevels() == 4);
@@ -116,9 +116,9 @@ TEST_CASE("TextureCache round trips a BC1 chain and keeps the encoding", "[asset
 {
 	Fixture f;
 	const CookedTexture src = MakeBc1();
-	REQUIRE(TextureCacheIO::Save(f.Handle, f.Source, src, f.Key));
+	REQUIRE(TextureCacheIO::Save(f.Source, src, f.Key));
 
-	const auto loaded = TextureCacheIO::Load(f.Handle, f.Source, f.Key);
+	const auto loaded = TextureCacheIO::Load(f.Source, f.Key);
 	REQUIRE(loaded.has_value());
 	CheckSame(*loaded, src);
 	CHECK(loaded->Format == CookedTexture::Encoding::BC1);
@@ -127,59 +127,57 @@ TEST_CASE("TextureCache round trips a BC1 chain and keeps the encoding", "[asset
 TEST_CASE("TextureCache: no blob is a miss", "[assets][texturecache]")
 {
 	Fixture f;
-	CHECK_FALSE(TextureCacheIO::Load(f.Handle, f.Source, f.Key).has_value());
+	CHECK_FALSE(TextureCacheIO::Load(f.Source, f.Key).has_value());
 }
 
 TEST_CASE("TextureCache: each cook key field mismatch is a miss", "[assets][texturecache]")
 {
 	Fixture f;
-	REQUIRE(TextureCacheIO::Save(f.Handle, f.Source, MakeRgba8(), f.Key));
-	REQUIRE(TextureCacheIO::Load(f.Handle, f.Source, f.Key).has_value());
+	REQUIRE(TextureCacheIO::Save(f.Source, MakeRgba8(), f.Key));
+	REQUIRE(TextureCacheIO::Load(f.Source, f.Key).has_value());
 
-	// Role picks the blob path, so the stored key is compared on the other three fields; a different role
-	// lands on a different file and misses for that reason instead.
 	{
 		TextureCookKey k = f.Key;
 		k.MipSpace ^= 1;
-		CHECK_FALSE(TextureCacheIO::Load(f.Handle, f.Source, k).has_value());
+		CHECK_FALSE(TextureCacheIO::Load(f.Source, k).has_value());
 	}
 	{
 		TextureCookKey k = f.Key;
 		k.Compress ^= 1;
-		CHECK_FALSE(TextureCacheIO::Load(f.Handle, f.Source, k).has_value());
+		CHECK_FALSE(TextureCacheIO::Load(f.Source, k).has_value());
 	}
 	{
 		TextureCookKey k = f.Key;
 		k.EncoderRevision = static_cast<uint8_t>(k.EncoderRevision + 1);
-		CHECK_FALSE(TextureCacheIO::Load(f.Handle, f.Source, k).has_value());
+		CHECK_FALSE(TextureCacheIO::Load(f.Source, k).has_value());
 	}
 	{
 		TextureCookKey k = f.Key;
 		k.Role = static_cast<uint8_t>(TextureRole::Sprite);
-		CHECK_FALSE(TextureCacheIO::Load(f.Handle, f.Source, k).has_value());
-		CHECK(TextureCacheIO::GetCachePath(f.Handle, TextureRole::Sprite) != f.BlobPath());
+		CHECK_FALSE(TextureCacheIO::Load(f.Source, k).has_value());
+		CHECK(TextureCacheIO::GetCachePath(HashFileContents(f.Source), k) != f.Blob);
 	}
 }
 
 TEST_CASE("TextureCache: changed source content is a miss, a mere touch is not", "[assets][texturecache]")
 {
 	Fixture f;
-	REQUIRE(TextureCacheIO::Save(f.Handle, f.Source, MakeRgba8(), f.Key));
+	REQUIRE(TextureCacheIO::Save(f.Source, MakeRgba8(), f.Key));
 
 	// Same bytes, new write time: the content hash keeps the blob valid.
 	fs::last_write_time(f.Source, fs::file_time_type::clock::now() + std::chrono::hours(2));
-	CHECK(TextureCacheIO::Load(f.Handle, f.Source, f.Key).has_value());
+	CHECK(TextureCacheIO::Load(f.Source, f.Key).has_value());
 
 	// Different bytes and a different write time: re-decode.
 	f.WriteSource("pixels-v2-different-length");
 	fs::last_write_time(f.Source, fs::file_time_type::clock::now() + std::chrono::hours(4));
-	CHECK_FALSE(TextureCacheIO::Load(f.Handle, f.Source, f.Key).has_value());
+	CHECK_FALSE(TextureCacheIO::Load(f.Source, f.Key).has_value());
 }
 
 TEST_CASE("TextureCache: truncated blob is a miss", "[assets][texturecache]")
 {
 	Fixture f;
-	REQUIRE(TextureCacheIO::Save(f.Handle, f.Source, MakeRgba8(), f.Key));
+	REQUIRE(TextureCacheIO::Save(f.Source, MakeRgba8(), f.Key));
 	const std::vector<char> full = f.ReadBlob();
 	REQUIRE(full.size() > 64);
 
@@ -187,31 +185,31 @@ TEST_CASE("TextureCache: truncated blob is a miss", "[assets][texturecache]")
 	for (const size_t cut : {full.size() - 1, full.size() - 260, size_t{10}})
 	{
 		f.WriteBlob(std::vector<char>(full.begin(), full.begin() + static_cast<std::ptrdiff_t>(cut)));
-		CHECK_FALSE(TextureCacheIO::Load(f.Handle, f.Source, f.Key).has_value());
+		CHECK_FALSE(TextureCacheIO::Load(f.Source, f.Key).has_value());
 	}
 }
 
 TEST_CASE("TextureCache: damaged header is a miss", "[assets][texturecache]")
 {
 	Fixture f;
-	REQUIRE(TextureCacheIO::Save(f.Handle, f.Source, MakeRgba8(), f.Key));
+	REQUIRE(TextureCacheIO::Save(f.Source, MakeRgba8(), f.Key));
 	const std::vector<char> good = f.ReadBlob();
-	// magic 4, version 4, write time 8, hash 8, then Encoding, Key, Width, Height, MipLevels as u32
-	constexpr size_t kHeaderBytes = 4 + 4 + 8 + 8 + 5 * 4;
+	// magic 4, version 4, hash 8, then Encoding, Key, Width, Height, MipLevels as u32
+	constexpr size_t kHeaderBytes = 4 + 4 + 8 + 5 * 4;
 
 	SECTION("magic")
 	{
 		std::vector<char> b = good;
 		b[0] ^= 0x55;
 		f.WriteBlob(b);
-		CHECK_FALSE(TextureCacheIO::Load(f.Handle, f.Source, f.Key).has_value());
+		CHECK_FALSE(TextureCacheIO::Load(f.Source, f.Key).has_value());
 	}
 	SECTION("version")
 	{
 		std::vector<char> b = good;
 		b[4] ^= 0x55;
 		f.WriteBlob(b);
-		CHECK_FALSE(TextureCacheIO::Load(f.Handle, f.Source, f.Key).has_value());
+		CHECK_FALSE(TextureCacheIO::Load(f.Source, f.Key).has_value());
 	}
 	SECTION("zero mip level count")
 	{
@@ -219,7 +217,7 @@ TEST_CASE("TextureCache: damaged header is a miss", "[assets][texturecache]")
 		for (size_t i = kHeaderBytes - 4; i < kHeaderBytes; ++i)
 			b[i] = 0;
 		f.WriteBlob(b);
-		CHECK_FALSE(TextureCacheIO::Load(f.Handle, f.Source, f.Key).has_value());
+		CHECK_FALSE(TextureCacheIO::Load(f.Source, f.Key).has_value());
 	}
 	SECTION("zero length level prefix")
 	{
@@ -227,12 +225,12 @@ TEST_CASE("TextureCache: damaged header is a miss", "[assets][texturecache]")
 		for (size_t i = kHeaderBytes; i < kHeaderBytes + 8; ++i)
 			b[i] = 0;
 		f.WriteBlob(b);
-		CHECK_FALSE(TextureCacheIO::Load(f.Handle, f.Source, f.Key).has_value());
+		CHECK_FALSE(TextureCacheIO::Load(f.Source, f.Key).has_value());
 	}
 	SECTION("empty file")
 	{
 		f.WriteBlob({});
-		CHECK_FALSE(TextureCacheIO::Load(f.Handle, f.Source, f.Key).has_value());
+		CHECK_FALSE(TextureCacheIO::Load(f.Source, f.Key).has_value());
 	}
 }
 
@@ -241,19 +239,16 @@ TEST_CASE("TextureCache: Save refuses an empty texture", "[assets][texturecache]
 	Fixture f;
 	CookedTexture noLevels = MakeRgba8();
 	noLevels.Levels.clear();
-	CHECK_FALSE(TextureCacheIO::Save(f.Handle, f.Source, noLevels, f.Key));
+	CHECK_FALSE(TextureCacheIO::Save(f.Source, noLevels, f.Key));
 
 	CookedTexture noSize = MakeRgba8();
 	noSize.Width = 0;
-	CHECK_FALSE(TextureCacheIO::Save(f.Handle, f.Source, noSize, f.Key));
-	CHECK_FALSE(fs::exists(f.BlobPath()));
+	CHECK_FALSE(TextureCacheIO::Save(f.Source, noSize, f.Key));
+	CHECK_FALSE(fs::exists(f.Blob));
 }
 
-TEST_CASE("TextureCache: Save returns false when the target is unwritable", "[assets][texturecache]")
+TEST_CASE("TextureCache: Save returns false for a source that cannot be read", "[assets][texturecache]")
 {
 	Fixture f;
-	// A directory squatting on the temp name makes the open fail on every platform.
-	fs::create_directories(f.BlobPath().string() + ".tmp");
-	CHECK_FALSE(TextureCacheIO::Save(f.Handle, f.Source, MakeRgba8(), f.Key));
-	CHECK_FALSE(fs::exists(f.BlobPath()));
+	CHECK_FALSE(TextureCacheIO::Save(f.Dir / "absent.png", MakeRgba8(), f.Key));
 }
