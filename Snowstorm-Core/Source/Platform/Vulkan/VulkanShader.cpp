@@ -510,7 +510,7 @@ namespace Snowstorm
 		}
 
 		// fp16 capability axis (# fp16 inference): emit SS_FP16 when the device supports fp16 shader math +
-		// 16-bit storage. Only NeuralConv.comp wraps its Weights buffer in #ifdef SS_FP16; every other shader
+		// 16-bit storage. Only the NeuralConv*.comp shaders wrap their Weights buffer in #ifdef SS_FP16; every other shader
 		// ignores the define (no #ifdef), so this is a no-op for them but keeps the .spv cache key correct
 		// (an fp16-capable machine caches distinct SPIR-V). A non-fp16 device never emits it -> the fp32 path.
 		if (Renderer::IsFloat16Supported()) // already folds in the render.fp16 CVar

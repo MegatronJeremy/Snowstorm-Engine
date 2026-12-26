@@ -31,6 +31,23 @@ namespace Snowstorm
 			uint32_t WeightOffset = 0; // global float index where THIS layer's weights begin
 			uint32_t BiasOffset = 0;   // global float index where this layer's bias begins
 		};
+		// Layout must match PairCB in NeuralConvPair.comp.hlsl.
+		struct PairCB
+		{
+			glm::uvec2 Size{0, 0};
+			uint32_t InChannels = 0;
+			uint32_t MidChannels = 0;
+			uint32_t OutChannels = 0;
+			uint32_t FirstKernel = 3;
+			uint32_t FirstActivation = 0;
+			uint32_t FirstWeightOffset = 0;
+			uint32_t FirstBiasOffset = 0;
+			uint32_t SecondKernel = 3;
+			uint32_t SecondActivation = 0;
+			uint32_t SecondWeightOffset = 0;
+			uint32_t SecondBiasOffset = 0;
+			uint32_t _Pad[3] = {0, 0, 0};
+		};
 		struct SizeCB
 		{
 			glm::uvec2 OutSize{0, 0};
@@ -75,6 +92,28 @@ namespace Snowstorm
 		m_FuseTail = fuse;
 	}
 
+	void NeuralUpscalePass::SetFusePair(const bool fuse)
+	{
+		m_FusePair = fuse;
+	}
+
+	std::optional<size_t> NeuralUpscalePass::EligiblePair()
+	{
+		if (!m_FusePair || !m_ConvPairPipeline)
+		{
+			return std::nullopt;
+		}
+		const std::optional<size_t> pair = Neural::SelectFusedPair(m_Model.Layers);
+		if (!pair && !m_PairWarned)
+		{
+			m_PairWarned = true;
+			SS_CORE_WARN("[Neural] neural.fuse.pair is on but the model has no eligible layer pair (at most {} channels, "
+			             "1x1 or 3x3 kernels, last layer excluded); running unfused",
+			             Neural::kMaxFusedPairChannels);
+		}
+		return pair;
+	}
+
 	void NeuralUpscalePass::EnsurePipelines()
 	{
 		if (m_ConvPipeline)
@@ -87,13 +126,15 @@ namespace Snowstorm
 		const Ref<Shader> warpCs = shaderLib.Load("Engine/Shaders/NeuralWarpHistory.comp.hlsl");
 		const Ref<Shader> convCs = shaderLib.Load("Engine/Shaders/NeuralConv.comp.hlsl");
 		const Ref<Shader> convAddCs = shaderLib.Load("Engine/Shaders/NeuralConvAdd.comp.hlsl");
+		const Ref<Shader> convPairCs = shaderLib.Load("Engine/Shaders/NeuralConvPair.comp.hlsl");
 		const Ref<Shader> addCs = shaderLib.Load("Engine/Shaders/NeuralResidualAdd.comp.hlsl");
-		if (!upCs || !warpCs || !convCs || !addCs || !convAddCs)
+		if (!upCs || !warpCs || !convCs || !addCs || !convAddCs || !convPairCs)
 		{
 			SS_CORE_ERROR("[Neural] failed to load upscaler compute shaders");
 			return;
 		}
-		if (!upCs->IsReady() || !warpCs->IsReady() || !convCs->IsReady() || !addCs->IsReady() || !convAddCs->IsReady())
+		if (!upCs->IsReady() || !warpCs->IsReady() || !convCs->IsReady() || !addCs->IsReady() || !convAddCs->IsReady() ||
+		    !convPairCs->IsReady())
 		{
 			return; // async compile; retry next frame
 		}
@@ -111,6 +152,7 @@ namespace Snowstorm
 		m_ConvPipeline = makePipe(convCs, "NeuralConvPipeline");
 		m_AddPipeline = makePipe(addCs, "NeuralResidualAddPipeline");
 		m_ConvAddPipeline = makePipe(convAddCs, "NeuralConvAddPipeline");
+		m_ConvPairPipeline = makePipe(convPairCs, "NeuralConvPairPipeline");
 
 		SamplerDesc sd{};
 		sd.MinFilter = Filter::Linear;
@@ -130,6 +172,7 @@ namespace Snowstorm
 			return;
 		}
 		m_ModelDirty = false;
+		m_PairWarned = false;
 
 		// The active feature-input width: temporal (8) runs the warp stage and feeds an 8-ch first layer; spatial
 		// (3) is the #47 path. The identity fallback is built at this width; a trained model must match it.
@@ -356,13 +399,13 @@ namespace Snowstorm
 
 		// ---- Stage 2: conv stack. Layer 0 reads the base; later layers ping-pong A<->B. The base buffer stays
 		// untouched for the residual add. `cur` is the input to the next layer, `next` its output.
-		ctx->BindPipeline(m_ConvPipeline);
 		Ref<Buffer> cur = featBase;
 		Ref<Buffer> next = featA;
 		Ref<Buffer> other = featB; // the free scratch not currently cur/next
 		// The fused tail replaces the last conv and the residual add; it needs the 3-channel residual.
 		const bool fuseTail = m_FuseTail && m_ConvAddPipeline && !m_Model.Layers.empty() && m_Model.Layers.back().OutChannels == 3;
 		const size_t convCount = fuseTail ? m_Model.Layers.size() - 1 : m_Model.Layers.size();
+		const std::optional<size_t> pair = EligiblePair();
 		for (size_t i = 0; i < convCount; ++i)
 		{
 			const Neural::ConvLayer& l = m_Model.Layers[i];
@@ -370,29 +413,65 @@ namespace Snowstorm
 			// The previous stage (upsample, or the prior conv) wrote `cur`; gate this layer's reads behind it.
 			ctx->BarrierComputeStorage();
 
-			ConvCB cb{};
-			cb.Size = outSize;
-			cb.InChannels = l.InChannels;
-			cb.OutChannels = l.OutChannels;
-			cb.KernelSize = l.KernelSize;
-			cb.Activation = static_cast<uint32_t>(l.Act);
-			// Global float offsets into the shared weights buffer: this layer's weights begin at LayerOffsets[i];
-			// its bias block follows immediately after (weightCount floats later). The shader adds WeightOffset
-			// to its layer-local weight index.
-			const size_t weightCount = static_cast<size_t>(l.OutChannels) * l.InChannels * l.KernelSize * l.KernelSize;
-			cb.WeightOffset = static_cast<uint32_t>(m_LayerOffsets[i]);
-			cb.BiasOffset = static_cast<uint32_t>(m_LayerOffsets[i] + weightCount);
-			DispatchResources& res = acquire(m_ConvPipeline, &cb, sizeof(ConvCB), "NeuralConvCB");
-			const Ref<Buffer>& ubo = res.Ubo;
-			const Ref<DescriptorSet>& set = res.Set;
-			set->SetBuffer(0, {.Buffer = cur, .Offset = 0, .Range = featureBytes});
-			set->SetBuffer(1, {.Buffer = m_Weights, .Offset = 0, .Range = m_Weights->GetSize()});
-			set->SetBuffer(2, {.Buffer = next, .Offset = 0, .Range = featureBytes});
-			set->SetBuffer(3, {.Buffer = ubo, .Offset = 0, .Range = sizeof(ConvCB)});
-			set->Commit();
+			if (pair == i)
+			{
+				const Neural::ConvLayer& second = m_Model.Layers[i + 1];
+				const size_t firstWeights = static_cast<size_t>(l.OutChannels) * l.InChannels * l.KernelSize * l.KernelSize;
+				const size_t secondWeights = static_cast<size_t>(second.OutChannels) * second.InChannels * second.KernelSize * second.KernelSize;
+				PairCB cb{};
+				cb.Size = outSize;
+				cb.InChannels = l.InChannels;
+				cb.MidChannels = l.OutChannels;
+				cb.OutChannels = second.OutChannels;
+				cb.FirstKernel = l.KernelSize;
+				cb.FirstActivation = static_cast<uint32_t>(l.Act);
+				cb.FirstWeightOffset = static_cast<uint32_t>(m_LayerOffsets[i]);
+				cb.FirstBiasOffset = static_cast<uint32_t>(m_LayerOffsets[i] + firstWeights);
+				cb.SecondKernel = second.KernelSize;
+				cb.SecondActivation = static_cast<uint32_t>(second.Act);
+				cb.SecondWeightOffset = static_cast<uint32_t>(m_LayerOffsets[i + 1]);
+				cb.SecondBiasOffset = static_cast<uint32_t>(m_LayerOffsets[i + 1] + secondWeights);
+				DispatchResources& res = acquire(m_ConvPairPipeline, &cb, sizeof(PairCB), "NeuralConvPairCB");
+				const Ref<Buffer>& ubo = res.Ubo;
+				const Ref<DescriptorSet>& set = res.Set;
+				set->SetBuffer(0, {.Buffer = cur, .Offset = 0, .Range = featureBytes});
+				set->SetBuffer(1, {.Buffer = m_Weights, .Offset = 0, .Range = m_Weights->GetSize()});
+				set->SetBuffer(2, {.Buffer = next, .Offset = 0, .Range = featureBytes});
+				set->SetBuffer(3, {.Buffer = ubo, .Offset = 0, .Range = sizeof(PairCB)});
+				set->Commit();
 
-			ctx->BindDescriptorSet(set, 0);
-			ctx->Dispatch(gx, gy, 1);
+				ctx->BindPipeline(m_ConvPairPipeline);
+				ctx->BindDescriptorSet(set, 0);
+				ctx->Dispatch(gx, gy, 1);
+				++i; // the second layer ran here
+			}
+			else
+			{
+				ConvCB cb{};
+				cb.Size = outSize;
+				cb.InChannels = l.InChannels;
+				cb.OutChannels = l.OutChannels;
+				cb.KernelSize = l.KernelSize;
+				cb.Activation = static_cast<uint32_t>(l.Act);
+				// Global float offsets into the shared weights buffer: this layer's weights begin at LayerOffsets[i];
+				// its bias block follows immediately after (weightCount floats later). The shader adds WeightOffset
+				// to its layer-local weight index.
+				const size_t weightCount = static_cast<size_t>(l.OutChannels) * l.InChannels * l.KernelSize * l.KernelSize;
+				cb.WeightOffset = static_cast<uint32_t>(m_LayerOffsets[i]);
+				cb.BiasOffset = static_cast<uint32_t>(m_LayerOffsets[i] + weightCount);
+				DispatchResources& res = acquire(m_ConvPipeline, &cb, sizeof(ConvCB), "NeuralConvCB");
+				const Ref<Buffer>& ubo = res.Ubo;
+				const Ref<DescriptorSet>& set = res.Set;
+				set->SetBuffer(0, {.Buffer = cur, .Offset = 0, .Range = featureBytes});
+				set->SetBuffer(1, {.Buffer = m_Weights, .Offset = 0, .Range = m_Weights->GetSize()});
+				set->SetBuffer(2, {.Buffer = next, .Offset = 0, .Range = featureBytes});
+				set->SetBuffer(3, {.Buffer = ubo, .Offset = 0, .Range = sizeof(ConvCB)});
+				set->Commit();
+
+				ctx->BindPipeline(m_ConvPipeline);
+				ctx->BindDescriptorSet(set, 0);
+				ctx->Dispatch(gx, gy, 1);
+			}
 
 			// Ping-pong: this layer's output becomes the next layer's input; the buffer just consumed (unless it
 			// was the base) frees up as the next output. After layer 0, cur=Base must NOT be reused, so the pair

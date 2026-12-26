@@ -218,6 +218,8 @@ namespace Snowstorm::CVars
 
 	CVar<bool> NeuralFuseTail{"neural.fuse", false, "Fuse the neural upscaler's last conv layer (3 output channels) with the residual add into one NeuralConvAdd dispatch (#101): one dispatch, one barrier and one descriptor set fewer, and the residual feature map is never round-tripped through memory. Output matches the unfused chain to float tolerance. Falls back to the unfused chain when the last layer is not 3-channel. Not yet measured on a GPU."};
 
+	CVar<bool> NeuralFusePair{"neural.fuse.pair", false, "Fuse one pair of consecutive mid-network conv layers of the neural upscaler into one NeuralConvPair dispatch (#101): the first eligible pair that excludes the last layer (intermediate and output at most 16 channels, 1x1 or 3x3 kernels), so it combines with neural.fuse. The intermediate stays in groupshared memory and the first layer's MACs are recomputed 1.56x. Not yet measured on a GPU."};
+
 	CVar<std::string> NeuralDumpIdentity{"neural.dump_identity", "", "One-shot: write the built-in identity refiner to this .ssnn path, then exit (#99). The canonical reference the Python .ssnn writer's byte-parity test compares against. Empty = off."};
 
 	CVar<int> AAMode{"render.aa", 0, "Anti-aliasing: 0 = None, 1 = FXAA (spatial post-process), 2 = TAA (classical temporal accumulation via jitter + motion vectors, #44), 3 = DLAA (the #98 neural temporal network run at native res as the temporal resolve, replacing TAA)", CVarFlags::Persist};

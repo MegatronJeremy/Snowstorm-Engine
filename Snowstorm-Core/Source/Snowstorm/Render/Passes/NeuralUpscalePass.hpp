@@ -6,6 +6,7 @@
 #include "Snowstorm/Render/Texture.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -58,6 +59,8 @@ namespace Snowstorm
 		void SetTemporal(bool temporal);
 		// Fuse the last (3-channel) conv with the residual add (#101); ignored when the last layer is not 3-channel.
 		void SetFuseTail(bool fuse);
+		// Run the pair Neural::SelectFusedPair picks in one dispatch (#101); ignored when it picks none.
+		void SetFusePair(bool fuse);
 
 		// The full-res storage texture Infer() writes for the given frame-in-flight slot — the one the neural
 		// pass will write THIS frame. Pass the SAME frameIndex you'll pass to Infer, at graph-build time, so
@@ -77,6 +80,8 @@ namespace Snowstorm
 	private:
 		void EnsurePipelines();
 		void EnsureModel();
+		// The pair to fuse this frame, if neural.fuse.pair asks for one and the model has one.
+		std::optional<size_t> EligiblePair();
 		void EnsureSizedResources(uint32_t w, uint32_t h);
 
 		// Compute pipelines: input bilinear-upsample, the optional temporal history-warp, the generic per-layer
@@ -85,13 +90,16 @@ namespace Snowstorm
 		Ref<Pipeline> m_WarpPipeline;
 		Ref<Pipeline> m_ConvPipeline;
 		Ref<Pipeline> m_AddPipeline;
-		Ref<Pipeline> m_ConvAddPipeline; // last conv + residual add (neural.fuse)
+		Ref<Pipeline> m_ConvAddPipeline;  // last conv + residual add (neural.fuse)
+		Ref<Pipeline> m_ConvPairPipeline; // two mid-network convs (neural.fuse.pair)
 		Ref<Sampler> m_LinearClamp;
 
 		// Temporal (#98) vs spatial (#47) inference. Selects the identity model's input width and whether Infer
 		// runs the history-warp stage. Changing it rebuilds the model + feature buffers (via m_ModelDirty).
 		bool m_Temporal = false;
 		bool m_FuseTail = false;
+		bool m_FusePair = false;
+		bool m_PairWarned = false; // once per loaded model
 
 		// The network + its GPU weight buffer (weights..bias per layer, contiguous) + per-layer float offsets.
 		Neural::NeuralModel m_Model;

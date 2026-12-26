@@ -1844,6 +1844,7 @@ namespace Snowstorm
 				m_NeuralPass.SetTemporal(wantTemporal);
 				m_NeuralPass.SetWeightsPath(CVars::NeuralWeightsPath.Get());
 				m_NeuralPass.SetFuseTail(CVars::NeuralFuseTail.Get());
+				m_NeuralPass.SetFusePair(CVars::NeuralFusePair.Get());
 				const bool neuralModeOn = v.Dlaa || upscalerMode == 1 || upscalerMode == 2;
 				const bool neural = neuralModeOn && m_NeuralPass.PrepareResources(upW, upH);
 
