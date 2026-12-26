@@ -1,12 +1,16 @@
 #include "TextureCache.hpp"
 
 #include "Snowstorm/Assets/AssetFileTime.hpp"
+#include "Snowstorm/Render/TextureCook.hpp"
 
 #include "Snowstorm/Utility/EnginePaths.hpp"
 
 #include "Snowstorm/Core/Log.hpp"
 
 #include <fstream>
+#include <string>
+
+#include <Windows.h>
 
 namespace Snowstorm
 {
@@ -31,18 +35,23 @@ namespace Snowstorm
 		};
 	}
 
-	std::filesystem::path TextureCacheIO::GetCachePath(const AssetHandle handle, const TextureRole role)
+	std::filesystem::path TextureCacheIO::GetCachePath(const AssetHandle handle, const TextureCookKey& key)
 	{
+		const auto role = static_cast<TextureRole>(key.Role);
 		std::filesystem::path p = EngineAssetPath("Engine/cache/texture");
 		p /= handle.ToString();
-		p += role == TextureRole::Sprite ? ".sprite.sstex" : ".sstex";
+		if (role == TextureRole::Sprite)
+			p += ".sprite";
+		else if (role == TextureRole::Unknown && key.MipSpace == static_cast<uint8_t>(MipSpace::Linear))
+			p += ".linear";
+		p += ".sstex";
 		return p;
 	}
 
 	std::optional<CookedTexture> TextureCacheIO::Load(const AssetHandle handle, const std::filesystem::path& sourcePath,
 	                                                  const TextureCookKey& key)
 	{
-		const auto path = GetCachePath(handle, static_cast<TextureRole>(key.Role));
+		const auto path = GetCachePath(handle, key);
 
 		std::ifstream in(path, std::ios::binary);
 		if (!in.is_open())
@@ -92,7 +101,7 @@ namespace Snowstorm
 		if (tex.Levels.empty() || tex.Width == 0 || tex.Height == 0)
 			return false;
 
-		const auto path = GetCachePath(handle, static_cast<TextureRole>(key.Role));
+		const auto path = GetCachePath(handle, key);
 		std::error_code ec;
 		std::filesystem::create_directories(path.parent_path(), ec);
 
@@ -105,7 +114,8 @@ namespace Snowstorm
 		h.MipLevels = tex.MipLevels();
 		h.Encoding = static_cast<uint32_t>(tex.Format);
 
-		const auto tmp = path.string() + ".tmp";
+		// Private to this writer: two cooks of one texture can run at once, and a shared temp would mix their bytes.
+		const auto tmp = path.string() + "." + std::to_string(GetCurrentProcessId()) + "." + std::to_string(GetCurrentThreadId()) + ".tmp";
 		{
 			std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
 			if (!out.is_open())
@@ -118,7 +128,11 @@ namespace Snowstorm
 				out.write(reinterpret_cast<const char*>(level.data()), static_cast<std::streamsize>(byteCount));
 			}
 			if (!out)
+			{
+				out.close();
+				std::filesystem::remove(tmp, ec);
 				return false;
+			}
 		}
 
 		std::filesystem::rename(tmp, path, ec);
@@ -127,6 +141,11 @@ namespace Snowstorm
 			std::filesystem::remove(path, ec);
 			ec.clear();
 			std::filesystem::rename(tmp, path, ec);
+		}
+		if (ec)
+		{
+			std::error_code removeError;
+			std::filesystem::remove(tmp, removeError);
 		}
 		return !ec;
 	}
