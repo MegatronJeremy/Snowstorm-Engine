@@ -403,10 +403,9 @@ namespace Snowstorm
 		// is appended as the graph's first passes (compute), so its dispatches run before the mesh pass that
 		// samples the maps; the graph inserts the Storage/Sampled transitions from the passes' declarations.
 		//
-		// One-time resource creation registers descriptors (RegisterCube / SetTexture), which updates the
-		// bindless set. When IBL is toggled on at runtime, prior frames are still in flight reading that set;
-		// updating it under them corrupts state and crashes. Drain the GPU first so the one-time creation
-		// happens with nothing in flight. Only a stall on the single frame the bake runs (no-ops after).
+		// The first bake creates the output textures, which registers descriptors in the bindless set. When IBL
+		// is toggled on at runtime, prior frames are still in flight reading that set, so that one creation
+		// drains the GPU. A re-bake does not: it writes the unpublished output set (IBLOutputRing).
 		// Re-bake IBL when the environment changes. The maps are convolved from the sky, so a bake done
 		// against a stale environment (notably the empty/default world that renders on the first frame,
 		// before the deferred startup scene loads) leaves ambient frozen at that state: black ambient for
@@ -424,7 +423,10 @@ namespace Snowstorm
 		const IBLSunKey sunNow = MakeIBLSunKey(renderer.GetLights());
 		const bool sunMoved = m_BakedSun && SunNeedsRebake(*m_BakedSun, sunNow, CVars::IBLSunQuantumDeg.Get(), 0.05f);
 
-		if (m_IBLBakePass.IsBaked() && (!m_BakedEnvironment || *m_BakedEnvironment != env || sunMoved))
+		// While the unpublished set is still in flight the change is left for a later frame, so the current
+		// maps stay published instead of dropping to analytic ambient.
+		if (m_IBLBakePass.IsBaked() && m_IBLBakePass.CanRebake() &&
+		    (!m_BakedEnvironment || *m_BakedEnvironment != env || sunMoved))
 		{
 			m_IBLRebakePending = true;
 			m_IBLRebakeSunTriggered = sunMoved && m_BakedEnvironment && *m_BakedEnvironment == env;
@@ -434,19 +436,22 @@ namespace Snowstorm
 
 		if (CVars::IBL.Get() && haveRealEnvironment && !m_IBLBakePass.IsBaked())
 		{
-			const auto stallStart = std::chrono::steady_clock::now();
-			Renderer::WaitIdle();
-			const double stallMs =
-			    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - stallStart).count();
+			if (m_IBLBakePass.NeedsDrain())
+			{
+				Renderer::WaitIdle();
+			}
+			const auto cpuStart = std::chrono::steady_clock::now();
+			m_IBLBakePass.AddBakePasses(fc.Graph, renderer.GetLights(), env);
 			if (m_IBLRebakePending)
 			{
-				m_IBLRebakes.Record(stallMs, m_IBLRebakeSunTriggered);
-				SS_CORE_INFO("IBL re-bake #{} ({}, sun moved {:.2f} deg): WaitIdle stall {:.2f} ms (mean {:.2f}, max {:.2f}, {} sun-triggered)",
-				             m_IBLRebakes.Count, m_IBLRebakeSunTriggered ? "sun" : "environment", m_IBLRebakeSunDeg, stallMs,
-				             m_IBLRebakes.MeanStallMs(), m_IBLRebakes.MaxStallMs, m_IBLRebakes.SunTriggered);
+				const double cpuMs =
+				    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - cpuStart).count();
+				m_IBLRebakes.Record(cpuMs, m_IBLRebakeSunTriggered);
+				SS_CORE_INFO("IBL re-bake #{} ({}, sun moved {:.2f} deg): CPU {:.2f} ms (mean {:.2f}, max {:.2f}, {} sun-triggered)",
+				             m_IBLRebakes.Count, m_IBLRebakeSunTriggered ? "sun" : "environment", m_IBLRebakeSunDeg, cpuMs,
+				             m_IBLRebakes.MeanCpuMs(), m_IBLRebakes.MaxCpuMs, m_IBLRebakes.SunTriggered);
 				m_IBLRebakePending = false;
 			}
-			m_IBLBakePass.AddBakePasses(fc.Graph, renderer.GetLights(), env);
 			m_BakedEnvironment = env;
 			m_BakedSun = sunNow;
 		}
