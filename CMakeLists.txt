@@ -170,6 +170,7 @@ endif()
 
 enable_testing()
 add_subdirectory(Snowstorm-Tests)
+add_subdirectory(Tools/AssetCook)
 
 # 2. Set the default startup project for Visual Studio/Rider
 set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT "Snowstorm-Editor")

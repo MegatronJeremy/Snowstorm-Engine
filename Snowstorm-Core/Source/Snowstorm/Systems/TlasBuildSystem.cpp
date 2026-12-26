@@ -11,8 +11,8 @@
 #include "Snowstorm/Render/MaterialInstance.hpp"
 #include "Snowstorm/Render/Mesh.hpp"
 #include "Snowstorm/Render/Renderer.hpp"
+#include "Snowstorm/Render/RendererService.hpp"
 #include "Snowstorm/Systems/ReflectionGeometrySingleton.hpp"
-#include "Snowstorm/Systems/ReflectionTablePlan.hpp"
 #include "Snowstorm/Systems/TlasInstanceMapSingleton.hpp"
 #include "Snowstorm/Systems/TlasRebuildRule.hpp"
 #include "Snowstorm/World/World.hpp"
@@ -22,6 +22,25 @@
 
 namespace Snowstorm
 {
+	namespace
+	{
+		// Writes `bytes` into a ring buffer that no frame in flight reads and returns its device address. A read by
+		// address is invisible to validation: rewriting a buffer in place under one was a VK_ERROR_DEVICE_LOST.
+		// DEVICE-LOCAL: the shaders read it on the hot path and it is written only on a rebuild, so SetData takes
+		// the staging upload.
+		uint64_t UploadToRing(FrameSlotRing<Ref<Buffer>>& ring, const uint64_t frame, const void* data, const size_t bytes,
+		                      const char* debugName)
+		{
+			Ref<Buffer>& buffer = ring.Acquire(frame);
+			if (!buffer || buffer->GetSize() < bytes)
+			{
+				buffer = Buffer::Create(bytes, BufferUsage::Storage, nullptr, false, debugName);
+			}
+			buffer->SetData(data, bytes, 0);
+			return buffer->GetGPUAddress();
+		}
+	}
+
 	bool TlasBuildSystem::IsSceneDirtyThisFrame() const
 	{
 		// The TLAS instances are exactly the (Transform + Mesh) entities. It needs a rebuild only when the
@@ -246,16 +265,9 @@ namespace Snowstorm
 			else if (!list.Triangles.empty())
 			{
 				const uint32_t n = static_cast<uint32_t>(list.Triangles.size());
-				if (!emissiveGeo.EmissiveTable || emissiveGeo.EmissiveCapacity < n)
-				{
-					emissiveGeo.EmissiveCapacity = n;
-					emissiveGeo.EmissiveTable = Buffer::Create(static_cast<size_t>(n) * sizeof(EmissiveLightList::GpuTriangle),
-					                                           BufferUsage::Storage, nullptr, false, "EmissiveLightList");
-				}
-				// Same drain as the geometry table below: prior frames may still read the previous list by address.
-				Renderer::WaitIdle();
-				emissiveGeo.EmissiveTable->SetData(list.Triangles.data(), n * sizeof(EmissiveLightList::GpuTriangle), 0);
-				emissiveGeo.EmissiveAddress = emissiveGeo.EmissiveTable->GetGPUAddress();
+				emissiveGeo.EmissiveAddress =
+				    UploadToRing(emissiveGeo.EmissiveTables, ServiceView<RendererService>().GetFrameCounter(),
+				                 list.Triangles.data(), n * sizeof(EmissiveLightList::GpuTriangle), "EmissiveLightList");
 				emissiveGeo.EmissiveCount = n;
 				for (size_t i = 0; i < geoRecords.size(); ++i)
 				{
@@ -268,48 +280,15 @@ namespace Snowstorm
 		// so it never drifts from what the GPU traces.
 		SingletonView<TlasInstanceMapSingleton>().Instances = std::move(instanceEntities);
 
-		// Publish the geometry table (consumed by RendererService -> DefaultLit / GI / Reflection). Grow the
-		// GPU buffer when the instance count outgrows it (device-address Storage so the shader can RawBufferLoad
-		// records); address 0 when RT is off or the scene is empty so the shader falls back to the sky cube.
+		// Publish the geometry table (consumed by RendererService -> DefaultLit / GI / Reflection): a device-address
+		// Storage buffer so the shader can RawBufferLoad records. Address 0 when the scene is empty, so the shader
+		// falls back to the sky cube.
 		auto& reflGeo = SingletonView<ReflectionGeometrySingleton>();
-		const uint32_t needed = static_cast<uint32_t>(geoRecords.size());
-		const ReflectionTablePlan tablePlan = PlanReflectionTable(needed, static_cast<bool>(reflGeo.Table), reflGeo.Capacity);
-		if (tablePlan.Publish)
-		{
-			if (tablePlan.Recreate)
-			{
-				reflGeo.Capacity = tablePlan.NewCapacity;
-				// DEVICE-LOCAL (hostVisible=false): the table is read on the GPU hot path — every reflection/GI
-				// ray that hits geometry does several RawBufferLoads here plus vertex/index fetches — but written
-				// only on a rare rebuild (scene edit). A host-visible allocation lands in system RAM on a discrete
-				// GPU, so those hot reads would cross PCIe; device-local keeps them in VRAM. SetData takes the
-				// staging-upload path for a device-local buffer (one copy on the rare write), the right tradeoff
-				// for hot-read/rare-write data (mirrors how meshes' own vertex/index buffers are stored).
-				reflGeo.Table = Buffer::Create(static_cast<size_t>(needed) * sizeof(GeometryRecord),
-				                               BufferUsage::Storage, nullptr, false, "ReflectionGeometryTable");
-			}
-			// Drain before overwriting the table. The reflection/GI shaders read it by device address, and up to
-			// framesInFlight prior frames may still be reading LAST rebuild's contents on the GPU. Rewriting it
-			// without a drain tore a record mid-read on a rebuild (e.g. deleting a mesh while RT reflections are
-			// on) → the shader RawBufferLoad'd a half-written VertexAddress → GPU READ_INVALID →
-			// VK_ERROR_DEVICE_LOST. Confirmed via VK_EXT_device_fault (READ_INVALID at a garbage address). Sync
-			// validation can't see it (it's a raw-device-address read, not a tracked VkBuffer hazard). The drain
-			// is needed for EITHER allocation type: even the device-local staging copy writes m_Buffer on the
-			// graphics queue and can overlap a prior frame's read without a cross-submit barrier. Rebuilds are
-			// rare, so a full wait is cheap and matches how VulkanTlas::Build / the AS destructors serialize.
-			Renderer::WaitIdle();
-			reflGeo.Table->SetData(geoRecords.data(), needed * sizeof(GeometryRecord), 0);
-			// Publish the address EVERY time the table is populated, not only when the buffer is (re)created.
-			// The buffer survives an RT-off cycle (it's cached, not freed), while the else-branch below zeroes
-			// TableAddress when the table isn't needed. So re-enabling reflections/GI after a shadows/AO-only
-			// spell reuses the existing buffer, skips the creation branch, and — if the address were set only
-			// there — would leave TableAddress 0 forever (GI/reflections dead until restart). Set it here.
-			reflGeo.TableAddress = reflGeo.Table->GetGPUAddress();
-		}
-		else
-		{
-			reflGeo.TableAddress = 0; // no table this frame -> shader uses the sky-cube fallback
-		}
+		reflGeo.TableAddress = geoRecords.empty()
+		                           ? 0
+		                           : UploadToRing(reflGeo.Tables, ServiceView<RendererService>().GetFrameCounter(),
+		                                          geoRecords.data(), geoRecords.size() * sizeof(GeometryRecord),
+		                                          "ReflectionGeometryTable");
 
 		if (!m_TLAS)
 		{
@@ -318,9 +297,10 @@ namespace Snowstorm
 		m_TLAS->Build(instances);
 		m_BuiltOnce = true;
 
-		// Point the bindless TLAS slot at the freshly built AS so ray-query shaders trace this scene.
+		// Point the bindless TLAS slot at the freshly built AS so ray-query shaders trace this scene. This phase runs
+		// before BeginFrame, so the frame about to be recorded already sees it.
 		const auto vkTlas = std::static_pointer_cast<VulkanTlas>(m_TLAS);
-		VulkanBindlessManager::Get().WriteAccelerationStructure(vkTlas->GetHandle());
+		VulkanBindlessManager::Get().SetAccelerationStructure(vkTlas->GetHandle());
 
 		// Log only when the instance count changes (streaming settle, scene switch) — not every transform
 		// tweak — so dragging an object in the editor (a rebuild per frame) doesn't spam the log.
@@ -346,6 +326,6 @@ namespace Snowstorm
 
 	void TlasBuildSystem::DeclareAccess(SystemAccess& a) const
 	{
-		a.ReadComponents<TransformComponent, MeshComponent, MaterialComponent>().WriteResources<AssetManagerSingleton, TlasInstanceMapSingleton, ReflectionGeometrySingleton>().ReadResources<TrackingMapResource>();
+		a.ReadComponents<TransformComponent, MeshComponent, MaterialComponent>().WriteResources<AssetManagerSingleton, TlasInstanceMapSingleton, ReflectionGeometrySingleton>().ReadResources<TrackingMapResource, RendererService>();
 	}
 }

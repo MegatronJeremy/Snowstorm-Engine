@@ -31,3 +31,42 @@ TEST_CASE("SceneReadiness Reset restarts the settle window", "[assets]")
 	r.Reset();
 	REQUIRE_FALSE(r.Ready());
 }
+
+TEST_CASE("SceneReadiness reports the not-ready to ready edge once", "[assets]")
+{
+	SceneReadiness r;
+	for (uint32_t i = 0; i + 1 < SceneReadiness::kSettleFrames; ++i)
+	{
+		r.Update(0, 0);
+		REQUIRE_FALSE(r.BecameReady());
+	}
+	r.Update(0, 0);
+	REQUIRE(r.BecameReady());
+	r.Update(0, 0);
+	REQUIRE(r.Ready());
+	REQUIRE_FALSE(r.BecameReady());
+}
+
+TEST_CASE("SceneReadiness reports the edge again after more work settles", "[assets]")
+{
+	SceneReadiness r;
+	for (uint32_t i = 0; i < SceneReadiness::kSettleFrames; ++i)
+		r.Update(0, 0);
+	REQUIRE(r.Ready());
+	r.Update(3, 0);
+	REQUIRE_FALSE(r.Ready());
+	REQUIRE_FALSE(r.BecameReady());
+	for (uint32_t i = 0; i < SceneReadiness::kSettleFrames; ++i)
+		r.Update(0, 0);
+	REQUIRE(r.BecameReady());
+}
+
+TEST_CASE("SceneReadiness Reset clears the edge", "[assets]")
+{
+	SceneReadiness r;
+	for (uint32_t i = 0; i < SceneReadiness::kSettleFrames; ++i)
+		r.Update(0, 0);
+	r.Reset();
+	REQUIRE_FALSE(r.BecameReady());
+	REQUIRE_FALSE(r.Ready());
+}

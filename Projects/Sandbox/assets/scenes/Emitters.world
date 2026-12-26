@@ -1,0 +1,551 @@
+{
+  "Entities": [
+    {
+      "Components": {
+        "Snowstorm::EnvironmentComponent": {
+          "Background": "ProceduralSky",
+          "GroundColor": [
+            0,
+            0,
+            0
+          ],
+          "SkyHorizonColor": [
+            0,
+            0,
+            0
+          ],
+          "SkyIntensity": 0.0,
+          "SkyZenithColor": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "Name": "Environment (black)",
+      "UUID": "7154000000000000001"
+    },
+    {
+      "Components": {
+        "Snowstorm::TransformComponent": {
+          "Position": [
+            0,
+            2.0,
+            6.4
+          ],
+          "Rotation": [
+            0,
+            0,
+            0
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "Snowstorm::CameraComponent": {
+          "Projection": "Perspective",
+          "PerspectiveFOV": 0.9,
+          "PerspectiveNear": 0.1,
+          "PerspectiveFar": 200.0,
+          "Primary": true
+        }
+      },
+      "Name": "Game Camera",
+      "UUID": "7154000000000000002"
+    },
+    {
+      "Components": {
+        "Snowstorm::MaterialComponent": {
+          "$asset": "14863079243352112687"
+        },
+        "Snowstorm::MaterialOverridesComponent": {
+          "Overrides": [
+            {
+              "Name": "BaseColor",
+              "Type": "Color",
+              "Value": [
+                0.7,
+                0.7,
+                0.7,
+                1.0
+              ]
+            },
+            {
+              "Name": "Roughness",
+              "Type": "Float",
+              "Value": 0.25
+            },
+            {
+              "Name": "Metallic",
+              "Type": "Float",
+              "Value": 0.0
+            }
+          ]
+        },
+        "Snowstorm::MeshComponent": {
+          "$asset": "5810267832183663728"
+        },
+        "Snowstorm::TransformComponent": {
+          "Position": [
+            0,
+            -0.1,
+            0
+          ],
+          "Rotation": [
+            0,
+            0,
+            0
+          ],
+          "Scale": [
+            3.0,
+            0.1,
+            3
+          ]
+        },
+        "Snowstorm::VisibilityComponent": {
+          "Mask": 3
+        }
+      },
+      "Name": "Floor",
+      "UUID": "7154000000000000003"
+    },
+    {
+      "Components": {
+        "Snowstorm::MaterialComponent": {
+          "$asset": "14863079243352112687"
+        },
+        "Snowstorm::MaterialOverridesComponent": {
+          "Overrides": [
+            {
+              "Name": "BaseColor",
+              "Type": "Color",
+              "Value": [
+                0.7,
+                0.7,
+                0.7,
+                1.0
+              ]
+            },
+            {
+              "Name": "Roughness",
+              "Type": "Float",
+              "Value": 0.8
+            },
+            {
+              "Name": "Metallic",
+              "Type": "Float",
+              "Value": 0.0
+            }
+          ]
+        },
+        "Snowstorm::MeshComponent": {
+          "$asset": "5810267832183663728"
+        },
+        "Snowstorm::TransformComponent": {
+          "Position": [
+            0,
+            4.1,
+            0
+          ],
+          "Rotation": [
+            0,
+            0,
+            0
+          ],
+          "Scale": [
+            3.0,
+            0.1,
+            3
+          ]
+        },
+        "Snowstorm::VisibilityComponent": {
+          "Mask": 3
+        }
+      },
+      "Name": "Ceiling",
+      "UUID": "7154000000000000004"
+    },
+    {
+      "Components": {
+        "Snowstorm::MaterialComponent": {
+          "$asset": "14863079243352112687"
+        },
+        "Snowstorm::MaterialOverridesComponent": {
+          "Overrides": [
+            {
+              "Name": "BaseColor",
+              "Type": "Color",
+              "Value": [
+                0.7,
+                0.7,
+                0.7,
+                1.0
+              ]
+            },
+            {
+              "Name": "Roughness",
+              "Type": "Float",
+              "Value": 0.8
+            },
+            {
+              "Name": "Metallic",
+              "Type": "Float",
+              "Value": 0.0
+            }
+          ]
+        },
+        "Snowstorm::MeshComponent": {
+          "$asset": "5810267832183663728"
+        },
+        "Snowstorm::TransformComponent": {
+          "Position": [
+            0,
+            2,
+            -3.1
+          ],
+          "Rotation": [
+            0,
+            0,
+            0
+          ],
+          "Scale": [
+            3.0,
+            2,
+            0.1
+          ]
+        },
+        "Snowstorm::VisibilityComponent": {
+          "Mask": 3
+        }
+      },
+      "Name": "Back wall",
+      "UUID": "7154000000000000005"
+    },
+    {
+      "Components": {
+        "Snowstorm::MaterialComponent": {
+          "$asset": "14863079243352112687"
+        },
+        "Snowstorm::MaterialOverridesComponent": {
+          "Overrides": [
+            {
+              "Name": "BaseColor",
+              "Type": "Color",
+              "Value": [
+                0.7,
+                0.1,
+                0.1,
+                1.0
+              ]
+            },
+            {
+              "Name": "Roughness",
+              "Type": "Float",
+              "Value": 0.8
+            },
+            {
+              "Name": "Metallic",
+              "Type": "Float",
+              "Value": 0.0
+            }
+          ]
+        },
+        "Snowstorm::MeshComponent": {
+          "$asset": "5810267832183663728"
+        },
+        "Snowstorm::TransformComponent": {
+          "Position": [
+            -3.1,
+            2,
+            0
+          ],
+          "Rotation": [
+            0,
+            0,
+            0
+          ],
+          "Scale": [
+            0.1,
+            2,
+            3
+          ]
+        },
+        "Snowstorm::VisibilityComponent": {
+          "Mask": 3
+        }
+      },
+      "Name": "Left wall",
+      "UUID": "7154000000000000006"
+    },
+    {
+      "Components": {
+        "Snowstorm::MaterialComponent": {
+          "$asset": "14863079243352112687"
+        },
+        "Snowstorm::MaterialOverridesComponent": {
+          "Overrides": [
+            {
+              "Name": "BaseColor",
+              "Type": "Color",
+              "Value": [
+                0.1,
+                0.6,
+                0.15,
+                1.0
+              ]
+            },
+            {
+              "Name": "Roughness",
+              "Type": "Float",
+              "Value": 0.8
+            },
+            {
+              "Name": "Metallic",
+              "Type": "Float",
+              "Value": 0.0
+            }
+          ]
+        },
+        "Snowstorm::MeshComponent": {
+          "$asset": "5810267832183663728"
+        },
+        "Snowstorm::TransformComponent": {
+          "Position": [
+            3.1,
+            2,
+            0
+          ],
+          "Rotation": [
+            0,
+            0,
+            0
+          ],
+          "Scale": [
+            0.1,
+            2,
+            3
+          ]
+        },
+        "Snowstorm::VisibilityComponent": {
+          "Mask": 3
+        }
+      },
+      "Name": "Right wall",
+      "UUID": "7154000000000000007"
+    },
+    {
+      "Components": {
+        "Snowstorm::MaterialComponent": {
+          "$asset": "14863079243352112687"
+        },
+        "Snowstorm::MaterialOverridesComponent": {
+          "Overrides": [
+            {
+              "Name": "BaseColor",
+              "Type": "Color",
+              "Value": [
+                0.7,
+                0.7,
+                0.7,
+                1.0
+              ]
+            },
+            {
+              "Name": "Roughness",
+              "Type": "Float",
+              "Value": 0.8
+            },
+            {
+              "Name": "Metallic",
+              "Type": "Float",
+              "Value": 0.0
+            }
+          ]
+        },
+        "Snowstorm::MeshComponent": {
+          "$asset": "5810267832183663728"
+        },
+        "Snowstorm::TransformComponent": {
+          "Position": [
+            -1.1,
+            1.1,
+            -1.0
+          ],
+          "Rotation": [
+            0,
+            0.35,
+            0
+          ],
+          "Scale": [
+            0.55,
+            1.1,
+            0.55
+          ]
+        },
+        "Snowstorm::VisibilityComponent": {
+          "Mask": 3
+        }
+      },
+      "Name": "Tall block",
+      "UUID": "7154000000000000008"
+    },
+    {
+      "Components": {
+        "Snowstorm::MaterialComponent": {
+          "$asset": "14863079243352112687"
+        },
+        "Snowstorm::MaterialOverridesComponent": {
+          "Overrides": [
+            {
+              "Name": "BaseColor",
+              "Type": "Color",
+              "Value": [
+                0.9,
+                0.9,
+                0.9,
+                1.0
+              ]
+            },
+            {
+              "Name": "Roughness",
+              "Type": "Float",
+              "Value": 0.12
+            },
+            {
+              "Name": "Metallic",
+              "Type": "Float",
+              "Value": 1.0
+            }
+          ]
+        },
+        "Snowstorm::MeshComponent": {
+          "$asset": "5810267832183663728"
+        },
+        "Snowstorm::TransformComponent": {
+          "Position": [
+            1.2,
+            0.6,
+            0.2
+          ],
+          "Rotation": [
+            0,
+            -0.3,
+            0
+          ],
+          "Scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        "Snowstorm::VisibilityComponent": {
+          "Mask": 3
+        }
+      },
+      "Name": "Metal block",
+      "UUID": "7154000000000000009"
+    },
+    {
+      "Components": {
+        "Snowstorm::MaterialComponent": {
+          "$asset": "11409551862734950001"
+        },
+        "Snowstorm::MeshComponent": {
+          "$asset": "12112538743247314239"
+        },
+        "Snowstorm::TransformComponent": {
+          "Position": [
+            0,
+            3.98,
+            -0.5
+          ],
+          "Rotation": [
+            1.5707963267948966,
+            0,
+            0
+          ],
+          "Scale": [
+            1.0,
+            1.0,
+            1
+          ]
+        },
+        "Snowstorm::VisibilityComponent": {
+          "Mask": 3
+        }
+      },
+      "Name": "Ceiling panel (warm)",
+      "UUID": "7154000000000000010"
+    },
+    {
+      "Components": {
+        "Snowstorm::MaterialComponent": {
+          "$asset": "11409551862734950002"
+        },
+        "Snowstorm::MeshComponent": {
+          "$asset": "12112538743247314239"
+        },
+        "Snowstorm::TransformComponent": {
+          "Position": [
+            -2.98,
+            1.4,
+            0.8
+          ],
+          "Rotation": [
+            0,
+            1.5707963267948966,
+            0
+          ],
+          "Scale": [
+            2.0,
+            0.12,
+            1
+          ]
+        },
+        "Snowstorm::VisibilityComponent": {
+          "Mask": 3
+        }
+      },
+      "Name": "Wall strip (cool)",
+      "UUID": "7154000000000000011"
+    },
+    {
+      "Components": {
+        "Snowstorm::MaterialComponent": {
+          "$asset": "11409551862734950001"
+        },
+        "Snowstorm::MeshComponent": {
+          "$asset": "5810267832183663728"
+        },
+        "Snowstorm::TransformComponent": {
+          "Position": [
+            2.3,
+            0.12,
+            1.8
+          ],
+          "Rotation": [
+            0,
+            0,
+            0
+          ],
+          "Scale": [
+            0.12,
+            0.12,
+            0.12
+          ]
+        },
+        "Snowstorm::VisibilityComponent": {
+          "Mask": 3
+        }
+      },
+      "Name": "Lamp cube (small warm)",
+      "UUID": "7154000000000000012"
+    }
+  ],
+  "Scene": {
+    "Name": "Emitters",
+    "Version": 1
+  }
+}

@@ -19,6 +19,7 @@
 #include "Snowstorm/Math/EulerContinuity.hpp"
 #include "Snowstorm/Math/Picking.hpp"
 #include "Snowstorm/Project/Project.hpp"
+#include "Snowstorm/Render/CameraPixelPerfect.hpp"
 #include "Snowstorm/Render/RendererService.hpp"
 #include "Snowstorm/Render/SceneBounds.hpp"
 #include "Snowstorm/Render/Texture.hpp"
@@ -66,6 +67,18 @@ namespace Snowstorm
 		entt::entity FindViewportCamera(const TrackedRegistry& reg, const entt::entity viewportEntity)
 		{
 			return ResolveViewportCamera(reg, viewportEntity);
+		}
+
+		// The displayed image's rect that the viewport camera's projection covers.
+		CameraImageRect ViewportImageRect(const TrackedRegistry& reg, const entt::entity viewportEntity,
+		                                  const glm::vec2& shownSize)
+		{
+			const entt::entity camEntity = FindViewportCamera(reg, viewportEntity);
+			if (camEntity == entt::null)
+			{
+				return {{0.0f, 0.0f}, shownSize};
+			}
+			return ImageRectOf(reg.Read<CameraComponent>(camEntity), shownSize);
 		}
 
 		void Toggle2DView(TrackedRegistry& reg, const entt::entity camEntity)
@@ -487,14 +500,15 @@ namespace Snowstorm
 			                                                 {
 				vi.Focused = ImGui::IsWindowFocused();
 				vi.Hovered = ImGui::IsWindowHovered();
-				// Relative to the displayed image, whose size is ViewportComponent::Size (the forced resolution
-				// included), not the panel. Only tracked while hovered so a parked cursor never dirties the component.
-				const glm::vec2 shown = reg.Read<ViewportComponent>(e).Size;
-				if (vi.Hovered && shown.x > 0.0f && shown.y > 0.0f)
+				// Relative to the camera's image inside the displayed one, whose size is ViewportComponent::Size (the
+				// forced resolution included), not the panel. Only tracked while hovered so a parked cursor never
+				// dirties the component.
+				const CameraImageRect shown = ViewportImageRect(reg, e, reg.Read<ViewportComponent>(e).Size);
+				if (vi.Hovered && shown.Size.x > 0.0f && shown.Size.y > 0.0f)
 				{
 					const ImVec2 origin = ImGui::GetCursorScreenPos();
 					const ImVec2 mouse = ImGui::GetIO().MousePos;
-					vi.CursorUv = glm::vec2((mouse.x - origin.x) / shown.x, (mouse.y - origin.y) / shown.y);
+					vi.CursorUv = (glm::vec2(mouse.x - origin.x, mouse.y - origin.y) - shown.Offset) / shown.Size;
 				} });
 
 			// ---- Viewport size
@@ -588,6 +602,9 @@ namespace Snowstorm
 				continue;
 			}
 			const auto& camRt = reg.Read<CameraRuntimeComponent>(camEntity);
+			const CameraImageRect cameraRect = ViewportImageRect(reg, e, vp.Size);
+			const ImVec2 rectMin{imageStart.x + cameraRect.Offset.x, imageStart.y + cameraRect.Offset.y};
+			const ImVec2 rectSize{cameraRect.Size.x, cameraRect.Size.y};
 
 			// Cycle gizmo operation with W/E/R while the viewport is hovered — but not while ImGui owns the
 			// keyboard (e.g. typing in the console / a text field), so those letters don't double as gizmo
@@ -606,7 +623,7 @@ namespace Snowstorm
 
 			ImGuizmo::SetOrthographic(reg.Read<CameraComponent>(camEntity).Projection == CameraComponent::ProjectionType::Orthographic);
 			ImGuizmo::SetDrawlist();
-			ImGuizmo::SetRect(imageStart.x, imageStart.y, vp.Size.x, vp.Size.y);
+			ImGuizmo::SetRect(rectMin.x, rectMin.y, rectSize.x, rectSize.y);
 
 			// Make the gizmo a larger, thicker click target. The defaults draw thin rings that are easy to
 			// miss — a near-miss falls through to entity picking and deselects the object (its gizmo then
@@ -691,15 +708,17 @@ namespace Snowstorm
 				// the gizmo, and the light gizmos all live in. Mixing them put the pick point ~23px below the
 				// cursor -- invisible for large mesh AABBs, fatal for the small light icon hitbox.
 				const ImVec2 mouse = ImGui::GetIO().MousePos;
-				const float localX = mouse.x - imageStart.x;
-				const float localY = mouse.y - imageStart.y;
-				if (localX >= 0.0f && localY >= 0.0f && localX <= vp.Size.x && localY <= vp.Size.y)
+				const float localX = mouse.x - rectMin.x;
+				const float localY = mouse.y - rectMin.y;
+				// Inside both: a letterbox bar is not the scene, and a cropped image extends past the viewport.
+				const bool inViewport = ImGui::IsMouseHoveringRect(imageStart, {imageStart.x + vp.Size.x, imageStart.y + vp.Size.y});
+				if (inViewport && localX >= 0.0f && localY >= 0.0f && localX <= rectSize.x && localY <= rectSize.y)
 				{
 					const bool doubleClick = ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
 
 					// Light icons are screen-space overlays and must beat any mesh under them, so test them on
 					// the CPU first regardless of technique — they have no BLAS for the RT path to hit anyway.
-					const entt::entity lightHit = PickLightIcon(reg, camRt.ViewProjection, localX, localY, vp.Size.x, vp.Size.y);
+					const entt::entity lightHit = PickLightIcon(reg, camRt.ViewProjection, localX, localY, rectSize.x, rectSize.y);
 					if (lightHit != entt::null)
 					{
 						const Entity picked{lightHit, m_World};
@@ -714,7 +733,7 @@ namespace Snowstorm
 						// RT is live (a TLAS exists): trace the click ray on the GPU for a pixel-accurate mesh
 						// pick. The result reads back a frame or two later — poll it below. Stash whether this
 						// click was a double so the deferred result can still frame the camera.
-						const Ray ray = ScreenPointToRay(localX, localY, vp.Size.x, vp.Size.y, camRt.ViewProjection);
+						const Ray ray = ScreenPointToRay(localX, localY, rectSize.x, rectSize.y, camRt.ViewProjection);
 						ServiceView<RendererService>().RequestPick(ray.Origin, ray.Direction);
 						m_PickWasDoubleClick = doubleClick;
 						m_PickPending = true;
@@ -722,7 +741,7 @@ namespace Snowstorm
 					else
 					{
 						// No RT: coarse CPU AABB pick (resolves synchronously).
-						const Entity picked{PickEntity(reg, camRt.ViewProjection, localX, localY, vp.Size.x, vp.Size.y), m_World};
+						const Entity picked{PickEntity(reg, camRt.ViewProjection, localX, localY, rectSize.x, rectSize.y), m_World};
 						selection.SelectEntity(picked); // clears any Content-Browser asset selection
 						if (picked.IsValid() && doubleClick)
 						{
@@ -737,8 +756,7 @@ namespace Snowstorm
 			// lights are moved with the normal transform gizmo. Tinted by the light color; the selected
 			// light is drawn brighter/thicker so it stands out. Drawn here, inside the per-viewport block,
 			// so camRt/imageStart/vp are in scope.
-			DrawLightGizmos(reg, camRt.ViewProjection, imageStart, ImVec2{vp.Size.x, vp.Size.y}, selection.Selected,
-			                IconAtlasId());
+			DrawLightGizmos(reg, camRt.ViewProjection, rectMin, rectSize, selection.Selected, IconAtlasId());
 		}
 
 		// ---- 2D Scene view toggle: top-left overlay button, lit while the 2D view is on.

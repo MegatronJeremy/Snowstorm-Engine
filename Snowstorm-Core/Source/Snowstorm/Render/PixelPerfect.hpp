@@ -32,9 +32,52 @@ namespace Snowstorm
 		return viewportH / (pixelsPerUnit * static_cast<float>(std::max(scale, 1)));
 	}
 
-	// Nearest texel-grid position along one axis.
-	inline float SnapToTexel(float worldCoord, float pixelsPerUnit)
+	// Camera position along one axis such that both view edges lie on the texel grid. An odd extent puts
+	// the view centre half a texel off the grid.
+	inline float SnapToTexel(float worldCoord, float pixelsPerUnit, int extentTexels = 0)
 	{
-		return std::round(worldCoord * pixelsPerUnit) / pixelsPerUnit;
+		const float half = static_cast<float>(extentTexels & 1) * 0.5f;
+		return (std::round(worldCoord * pixelsPerUnit - half) + half) / pixelsPerUnit;
+	}
+
+	// The low-resolution image a pixel-perfect camera renders, and where its integer upscale lands.
+	struct PixelPerfectFrame
+	{
+		int Scale = 1;
+		int TargetWidth = 0;
+		int TargetHeight = 0;
+		// Top-left of the upscaled image in viewport pixels. Negative when the viewport is smaller than the
+		// reference, which crops the image centred.
+		int OffsetX = 0;
+		int OffsetY = 0;
+	};
+
+	// A set reference axis fixes the target's extent, so the viewport remainder is letterboxed. An unset
+	// one takes as many whole texels as the viewport holds, even so the camera stays on the grid.
+	inline PixelPerfectFrame ComputePixelPerfectFrame(int viewportW, int viewportH, float referenceW, float referenceH)
+	{
+		// Bounds the allocation: the reference is free-form scene data.
+		constexpr float kMaxExtent = 8192.0f;
+		const float refW = std::floor(std::min(referenceW, kMaxExtent));
+		const float refH = std::floor(std::min(referenceH, kMaxExtent));
+
+		PixelPerfectFrame f;
+		f.Scale = PixelPerfectScale(static_cast<float>(viewportW), static_cast<float>(viewportH), refW, refH);
+		const auto extent = [&f](int viewport, float reference)
+		{
+			return reference >= 1.0f ? static_cast<int>(reference) : std::max(2, (viewport / f.Scale) & ~1);
+		};
+		f.TargetWidth = extent(viewportW, refW);
+		f.TargetHeight = extent(viewportH, refH);
+		// An arithmetic shift rounds toward negative infinity, so cropping and letterboxing split alike.
+		f.OffsetX = (viewportW - f.TargetWidth * f.Scale) >> 1;
+		f.OffsetY = (viewportH - f.TargetHeight * f.Scale) >> 1;
+		return f;
+	}
+
+	// Without a reference resolution there is no low-resolution image: the camera draws at viewport size.
+	inline bool HasReferenceResolution(float referenceW, float referenceH)
+	{
+		return referenceW >= 1.0f || referenceH >= 1.0f;
 	}
 }

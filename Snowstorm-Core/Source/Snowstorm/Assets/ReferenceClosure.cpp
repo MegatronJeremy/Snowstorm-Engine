@@ -19,16 +19,6 @@ namespace Snowstorm
 			                                                           { return c >= '0' && c <= '9'; });
 		}
 
-		void StampRole(ReferenceClosure& closure, const AssetHandle h, const TextureRole role)
-		{
-			if (h.Value() == 0)
-				return;
-			closure.Textures.insert(h.Value());
-			const auto [it, inserted] = closure.TextureRoles.try_emplace(h.Value(), role);
-			if (!inserted && it->second != role)
-				it->second = TextureRole::Unknown;
-		}
-
 		struct Walker
 		{
 			const AssetRegistry& Registry;
@@ -84,6 +74,22 @@ namespace Snowstorm
 				}
 			}
 
+			void StampRole(const AssetMetadata& material, const AssetHandle texture, const TextureRole role)
+			{
+				if (texture.Value() == 0)
+					return;
+				if (!Registry.GetMetadata(texture))
+				{
+					std::string entry = "material " + material.Handle.ToString() + " (" + material.Path.generic_string() + ") names unregistered texture " + texture.ToString();
+					if (std::ranges::find(Closure.Unresolved, entry) == Closure.Unresolved.end())
+						Closure.Unresolved.push_back(std::move(entry));
+				}
+				Closure.Textures.insert(texture.Value());
+				const auto [it, inserted] = Closure.TextureRoles.try_emplace(texture.Value(), role);
+				if (!inserted && it->second != role)
+					it->second = TextureRole::Unknown;
+			}
+
 			void ReachMaterial(const AssetMetadata& meta)
 			{
 				if (!Closure.Materials.insert(meta.Handle.Value()).second)
@@ -97,11 +103,11 @@ namespace Snowstorm
 				}
 
 				Closure.Shaders.insert(mat.FragmentShader);
-				StampRole(Closure, mat.AlbedoTexture, TextureRole::Albedo);
-				StampRole(Closure, mat.EmissiveTexture, TextureRole::Albedo);
-				StampRole(Closure, mat.NormalTexture, TextureRole::Normal);
-				StampRole(Closure, mat.MetallicRoughnessTexture, TextureRole::Mask);
-				StampRole(Closure, mat.AOTexture, TextureRole::Mask);
+				StampRole(meta, mat.AlbedoTexture, TextureRole::Albedo);
+				StampRole(meta, mat.EmissiveTexture, TextureRole::Albedo);
+				StampRole(meta, mat.NormalTexture, TextureRole::Normal);
+				StampRole(meta, mat.MetallicRoughnessTexture, TextureRole::Mask);
+				StampRole(meta, mat.AOTexture, TextureRole::Mask);
 			}
 		};
 	}
@@ -158,7 +164,14 @@ namespace Snowstorm
 		const MaterialLoader loader = [&assetDir](const AssetMetadata& meta, MaterialAsset& out)
 		{
 			const std::filesystem::path file = ResolveProjectAssetPath(assetDir, meta.Path);
-			return !file.empty() && MaterialAssetIO::Load(file, out);
+			try
+			{
+				return !file.empty() && MaterialAssetIO::Load(file, out);
+			}
+			catch (const nlohmann::json::exception&)
+			{
+				return false; // Load throws on malformed JSON
+			}
 		};
 
 		for (const auto& scenePath : scenes)

@@ -25,6 +25,8 @@
 #include "Snowstorm/Systems/ReflectionGeometrySingleton.hpp"
 #include "Snowstorm/Render/FrameGlobalPassGate.hpp"
 #include "Snowstorm/Render/LightClusterMath.hpp"
+#include "Snowstorm/Render/CameraPixelPerfect.hpp"
+#include "Snowstorm/Render/PixelPerfect.hpp"
 #include "Snowstorm/Render/RenderGraph.hpp"
 #include "Snowstorm/Render/Renderer.hpp"
 #include "Snowstorm/Render/RendererService.hpp"
@@ -137,6 +139,7 @@ namespace Snowstorm
 		}
 
 		renderer.NewFrame(); // reset the per-frame instance cursor before any pass appends to it
+		UpdateLoadingBars();
 
 		const uint32_t frameIndex = Renderer::GetCurrentFrameIndex();
 		const Ref<CommandContext> ctx = Renderer::GetGraphicsCommandContext();
@@ -786,14 +789,25 @@ namespace Snowstorm
 		const uint64_t frameCounter = fc.Renderer.GetFrameCounter();
 		const SpritePass::Batch batch = m_SpritePass.Stage(frameCounter, BuildSpriteInstances(draws));
 
-		// A second target object over the present image, so this viewport clears to its camera's colour
-		// without mutating the target the Scene3D chain and the editor share.
-		RenderTargetAttachment color = vpRT.PresentTarget->GetDesc().ColorAttachments[0];
+		// A reference resolution draws the sprites into a target of that size, upscaled into the present
+		// image below.
+		std::optional<PixelPerfectFrame> pixelFrame;
+		Ref<RenderTarget> spriteImage = vpRT.PresentTarget;
+		if ((pixelFrame = LowResFrame(*cam.Cam, static_cast<int>(vpRT.PresentTarget->GetWidth()),
+		                              static_cast<int>(vpRT.PresentTarget->GetHeight()))))
+		{
+			spriteImage = m_PixelUpscalePass.EnsureTarget(passSuffix, static_cast<uint32_t>(pixelFrame->TargetWidth),
+			                                              static_cast<uint32_t>(pixelFrame->TargetHeight));
+		}
+
+		// A second target object over the image, so this viewport clears to its camera's colour without
+		// mutating the target the Scene3D chain and the editor share.
+		RenderTargetAttachment color = spriteImage->GetDesc().ColorAttachments[0];
 		color.ClearColor = cam.Cam->BackgroundColor;
 		color.LoadOp = RenderTargetLoadOp::Clear;
 		RenderTargetDesc desc{};
-		desc.Width = vpRT.PresentTarget->GetWidth();
-		desc.Height = vpRT.PresentTarget->GetHeight();
+		desc.Width = spriteImage->GetWidth();
+		desc.Height = spriteImage->GetHeight();
 		desc.ColorAttachments = {color};
 		const Ref<RenderTarget> target = RenderTarget::Create(desc);
 
@@ -808,6 +822,11 @@ namespace Snowstorm
 		                  {
 			                  m_SpritePass.Draw(c, frameIndex, frameCounter, viewProjection, batch, format);
 		                  }});
+
+		if (pixelFrame)
+		{
+			m_PixelUpscalePass.AddToGraph(fc.Graph, passSuffix, frameIndex, *pixelFrame, vpRT.PresentTarget);
+		}
 
 		// Headless capture (#348): the same effect as the Scene3D chain, so the settle rule and the .npy layout
 		// cannot diverge. Its Sampled read of the present image orders it after Sprites.
@@ -972,7 +991,7 @@ namespace Snowstorm
 					                                    {
 						                                    if (o.Type == MaterialOverrideType::Texture && o.Name == "AlbedoTexture" && o.Texture.Value() != 0)
 						                                    {
-							                                    if (const Ref<TextureView> view = assets.GetTextureView(o.Texture))
+							                                    if (const Ref<TextureView> view = assets.GetTextureViewAsync(o.Texture))
 							                                    {
 								                                    albedoIndex = view->GetGlobalBindlessIndex();
 							                                    }
@@ -1053,6 +1072,22 @@ namespace Snowstorm
 		// quality capture count, frames rendered without the pass under test (#537).
 		return SingletonView<AssetManagerSingleton>().PendingLoadCount() > 0 ||
 		       Application::Get().GetServiceManager().GetService<ShaderLibrary>().PendingCompileCount() > 0;
+	}
+
+	void RenderSystem::UpdateLoadingBars()
+	{
+		// Only after BeginFrame: the layout must match the swapchain image acquired for this frame.
+		const Ref<RenderTarget> swapchain = Renderer::GetSwapchainTarget();
+		if (!swapchain || Renderer::IsImGuiBackendInitialized())
+		{
+			return;
+		}
+		const auto& assets = SingletonView<AssetManagerSingleton>();
+		const auto& shaders = Application::Get().GetServiceManager().GetService<ShaderLibrary>();
+		m_PresentPass.SetLoadingBars(LayoutLoadingBars(
+		    MakeLoadingStatus(shaders.PendingCompileCount(), shaders.PendingCompileTotal(),
+		                      assets.PendingLoadCount(), assets.PendingLoadTotal()),
+		    swapchain->GetWidth(), swapchain->GetHeight()));
 	}
 
 	void RenderSystem::DeclareAccess(SystemAccess& a) const
