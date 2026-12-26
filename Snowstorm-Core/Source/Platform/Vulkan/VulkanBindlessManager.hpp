@@ -3,7 +3,9 @@
 #include "VulkanCommon.hpp"
 
 #include "Snowstorm/Render/BindlessSlotAllocator.hpp"
+#include "Snowstorm/Render/FrameSlotRing.hpp"
 
+#include <array>
 #include <mutex>
 
 namespace Snowstorm
@@ -36,19 +38,27 @@ namespace Snowstorm
 		void UnregisterTexture(uint32_t index);
 		void UnregisterCube(uint32_t index);
 
-		// Once per frame, after the in-flight fence wait.
-		void AdvanceFrame();
+		// Once per frame, after the in-flight fence wait of `frameSlot` and before any command buffer of the
+		// frame binds the set. Makes that slot's set current and writes a pending TLAS into it.
+		void AdvanceFrame(uint32_t frameSlot);
 
 		// Max frames in flight (2) + 1.
 		static constexpr uint32_t kRetireFrames = 3;
 
-		// Point binding 2 (the single TLAS slot) at the scene's acceleration structure (#118). Ray-query
-		// shaders read it via the bindless set. VK_NULL_HANDLE clears it (no scene AS). Only present when the
-		// device supports RT (the binding is created conditionally in Init); no-op otherwise. Main thread.
-		void WriteAccelerationStructure(VkAccelerationStructureKHR tlas);
+		// The scene's acceleration structure for binding 2 (#118), read by ray-query shaders. Takes effect at the
+		// next AdvanceFrame, so call it before the frame begins. Only present when the device supports RT (the
+		// binding is created conditionally in Init). Main thread.
+		void SetAccelerationStructure(VkAccelerationStructureKHR tlas);
 
-		[[nodiscard]] VkDescriptorSet GetDescriptorSet() const { return m_DescriptorSet; }
+		// The TLAS is being destroyed: a set not yet refreshed must not be written with it.
+		void ForgetAccelerationStructure(VkAccelerationStructureKHR tlas);
+
+		[[nodiscard]] VkDescriptorSet GetDescriptorSet() const { return m_DescriptorSets[m_FrameSlot]; }
 		[[nodiscard]] VkDescriptorSetLayout GetLayout() const { return m_Layout; }
+
+		// One set per frame in flight: binding 2 cannot be UPDATE_AFTER_BIND (the spec forbids it for
+		// acceleration structures), so it is written only into a set that no pending command buffer uses.
+		static constexpr uint32_t kFrameSets = 2;
 
 		static constexpr uint32_t MAX_BINDLESS_TEXTURES = 10000;
 		static constexpr uint32_t MAX_BINDLESS_CUBES = 256;
@@ -58,10 +68,16 @@ namespace Snowstorm
 		static constexpr uint32_t BINDING_TLAS = 2; // single-slot acceleration structure (#118; RT only)
 
 	private:
+		// Bindings 0 and 1 are identical in every set.
+		void WriteImage(uint32_t binding, uint32_t index, VkImageView imageView);
+		void WriteAccelerationStructure(VkDescriptorSet set, VkAccelerationStructureKHR tlas) const;
+
 		VkDevice m_Device = VK_NULL_HANDLE;
 		VkDescriptorPool m_DescriptorPool = VK_NULL_HANDLE;
 		VkDescriptorSetLayout m_Layout = VK_NULL_HANDLE;
-		VkDescriptorSet m_DescriptorSet = VK_NULL_HANDLE;
+		std::array<VkDescriptorSet, kFrameSets> m_DescriptorSets{};
+		uint32_t m_FrameSlot = 0;
+		PerFrameSlotValue<VkAccelerationStructureKHR, kFrameSets> m_Tlas;
 
 		bool m_RayTracing = false; // binding 2 (TLAS) present only when the device supports RT
 
