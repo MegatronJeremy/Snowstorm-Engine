@@ -85,7 +85,7 @@ Area guidance lives next to the code it concerns. These files are part of the ag
 | Touching | Read |
 |---|---|
 | a test or gate, perf or quality measurement, tuning, the benchmark route | [`Scripts/README.md`](Scripts/README.md) |
-| the renderer: descriptor sets, texture cook, shadows, alpha mode, 2D, shader hot-reload, IBL, tuning CVars | [`Snowstorm-Core/Source/Snowstorm/Render/README.md`](Snowstorm-Core/Source/Snowstorm/Render/README.md) |
+| the renderer: descriptor sets, texture cook, shadows, alpha mode, 2D, shader hot-reload, loading status, IBL, tuning CVars | [`Snowstorm-Core/Source/Snowstorm/Render/README.md`](Snowstorm-Core/Source/Snowstorm/Render/README.md) |
 | audio | [`Snowstorm-Core/Source/Snowstorm/Audio/README.md`](Snowstorm-Core/Source/Snowstorm/Audio/README.md) |
 | `Games/`, or how a game links and registers | [`Games/README.md`](Games/README.md) |
 | editor play modes, project selection | [`Snowstorm-Editor/README.md`](Snowstorm-Editor/README.md) |
