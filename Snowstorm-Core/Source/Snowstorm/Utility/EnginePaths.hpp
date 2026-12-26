@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <string>
 #include <string_view>
 
 namespace Snowstorm
@@ -29,12 +30,25 @@ namespace Snowstorm
 	// the Application exists) before anything asks for a path.
 	const std::filesystem::path& GetEngineRoot();
 
+	// The resolution above over explicit inputs, so every rule is testable against a temp tree. An empty
+	// `configured` skips rule 1, an empty `sourceDir` skips rule 3.
+	std::filesystem::path ResolveEngineRoot(
+	    const std::string& configured, const std::filesystem::path& exeDir, const std::filesystem::path& sourceDir,
+	    const std::filesystem::path& workingDir);
+
 	// Directory of the running executable (the working directory if the OS query fails).
 	std::filesystem::path GetExecutableDir();
 
 	// Resolves an engine-relative path ("Engine/Shaders/Foo.hlsl") against the root above. An absolute
 	// path passes through unchanged, so a caller may always route through this.
 	std::filesystem::path EngineAssetPath(std::string_view relative);
+
+	// Resolves a user-supplied startup path (startup.project, startup.scene), which is documented as
+	// repo-root-relative. Absolute, or existing relative to the working directory: unchanged. Otherwise the
+	// same path under the engine root when that exists there, so a double-clicked exe (working directory =
+	// its own folder) finds the same project a launch from the repo root does. Unresolvable: unchanged, so
+	// the caller's missing-file error names what the user typed.
+	std::filesystem::path ResolveStartupPath(const std::filesystem::path& userPath);
 
 	// Resolves a shader source path, which may belong to the ENGINE or to a GAME.
 	//

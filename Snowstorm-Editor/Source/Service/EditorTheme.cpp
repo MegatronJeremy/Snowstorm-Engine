@@ -117,9 +117,9 @@ namespace Snowstorm::EditorTheme
 
 		c[ImGuiCol_Tab] = Panel;
 		c[ImGuiCol_TabHovered] = HoverBg;
-		c[ImGuiCol_TabActive] = ActiveBg;
-		c[ImGuiCol_TabUnfocused] = Black;
-		c[ImGuiCol_TabUnfocusedActive] = Panel;
+		c[ImGuiCol_TabSelected] = ActiveBg;
+		c[ImGuiCol_TabDimmed] = Black;
+		c[ImGuiCol_TabDimmedSelected] = Panel;
 
 		c[ImGuiCol_PlotLines] = Green;
 		c[ImGuiCol_PlotLinesHovered] = Magenta;
@@ -137,6 +137,11 @@ namespace Snowstorm::EditorTheme
 		{
 			style.Colors[ImGuiCol_WindowBg].w = 1.0f;
 		}
+	}
+
+	namespace
+	{
+		ImFont* s_HeaderFont = nullptr;
 	}
 
 	void LoadMonospaceFont()
@@ -157,6 +162,7 @@ namespace Snowstorm::EditorTheme
 				ImGuiIO& io = ImGui::GetIO();
 				if (io.Fonts->AddFontFromFileTTF(path.c_str(), 16.0f) != nullptr)
 				{
+					s_HeaderFont = io.Fonts->AddFontFromFileTTF(path.c_str(), 20.0f);
 					SS_CORE_INFO("Editor theme: loaded monospace font '{}'.", path);
 					return;
 				}
@@ -185,9 +191,17 @@ namespace Snowstorm::EditorTheme
 			ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
 		}
 
+		if (s_HeaderFont != nullptr)
+		{
+			ImGui::PushFont(s_HeaderFont);
+		}
 		ImGui::PushStyleColor(ImGuiCol_Text, Green);
 		ImGui::TextUnformatted(("// " + upper).c_str());
 		ImGui::PopStyleColor();
+		if (s_HeaderFont != nullptr)
+		{
+			ImGui::PopFont();
+		}
 		ImGui::Separator();
 	}
 

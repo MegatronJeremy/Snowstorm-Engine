@@ -8,7 +8,7 @@ Source files (`.obj`, `.png`, `.jpg`, shaders) are cooked once into GPU-ready ar
 
 Meshes, textures, shaders and IBL cook to `Engine/cache`, each artifact named by a **content hash** of its source and every cook input (`DerivedDataKey`, Unreal's DDC key model), so two versions of one asset are two entries rather than one overwritten file. A texture's inputs are its role, mip space, compress flag with quality tier and an encoder revision (`TextureCookKey`), so changing the encoder or the quality tier misses exactly the textures it affects. `SourceHashIndex` records each source's size, mtime and hash per checkout, the way git's index does: a cache hit reads only the blob, and touching a file without changing it rehashes once and re-cooks nothing.
 
-Cooking is loading: `CookAllRegistryAssets` (`--cook.assets`, or *File > Cook Assets*) loads every mesh, texture and material the registry names through the same path a running scene uses, so the two cannot disagree. A lazy cache holds only what some run touched; a full cook is what a package needs.
+Cooking is loading: `CookAllRegistryAssets` (`--cook.assets`, or *File > Cook Assets*) loads every mesh, texture and material the registry names through the same path a running scene uses, so the two cannot disagree. A lazy cache holds only what some run touched. A full cook is what a package needs.
 
 ```
 cmake --build build --config Debug --target stage   # package: cooked cache is generated, not staged
@@ -42,7 +42,7 @@ Not built yet: `.meta` sidecars with a GUID separate from the path, hot-reload, 
 | tangent normal | BC5, 8 bpp | two independent 8-bit planes, z rebuilt in the shader |
 | metallic-roughness, AO | BC1, 4 bpp | 44.7 dB on roughness, 44.0 dB on metallic |
 
-Mips are filtered in the role's colour space (albedo in linear light, normals and masks as byte averages). A texture sitting in a normal slot is checked by content (`IsTangentSpaceNormalMap`): two Sponza images there are not normal maps (vector length about 1.3, 25-40% of texels with z<0), so they fall back to colour encoding.
+Mips are filtered in the role's colour space (albedo in linear light, normals and masks as byte averages). A texture sitting in a normal slot is checked by content (`IsTangentSpaceNormalMap`): an image that is not unit-length and +Z-facing falls back to colour encoding with a warning (the (0,255,0) padding fill of decal maps is ignored).
 
 ### Why normals are not BC1
 
@@ -67,7 +67,7 @@ All on Sponza's 72 textures, Radeon RX 9070 XT, Debug build, recorded in `AGENTS
 | VMA allocation | 1373.3 MiB | 1074.8 MiB | -298.5 MiB, reproducible to the byte |
 | Forward pass GPU time (per-run minimum) | 0.376 ms | 0.292 ms | -22% |
 
-The Forward figure is an interleaved A/B on one binary with only the cache swapped: per-run ranges 0.005 and 0.003 ms, no overlap, all four paired deltas the same sign. The cost is quality: whole-frame FLIP against uncompressed is **0.026-0.028** across three viewpoints (0.045 before the role split and the encoder fix); for scale, `all-rt` sits 0.103 from the path tracer. Default-on followed eyes-on confirmation on Sponza. BC7 (`cook.textures.quality=1`) doubles opaque albedo to 8 bpp (51 MB to 102 MB on Sponza); its FLIP delta is not measured.
+The Forward figure is an interleaved A/B on one binary with only the cache swapped: per-run ranges 0.005 and 0.003 ms, no overlap, all four paired deltas the same sign. The cost is quality: whole-frame FLIP against uncompressed is **0.026-0.028** across three viewpoints (0.045 before the role split and the encoder fix). For scale, `all-rt` sits 0.103 from the path tracer. Default-on followed eyes-on confirmation on Sponza. BC7 (`cook.textures.quality=1`) doubles opaque albedo to 8 bpp (51 MB to 102 MB on Sponza). Its FLIP delta is not measured.
 
 The encoder asks libsquish for `kColourIterativeClusterFit`, worth about +2 dB on every role at byte-identical output over `kColourRangeFit`. Sampling a BCn image needs `textureCompressionBC` enabled, not merely supported.
 

@@ -13,25 +13,42 @@ namespace Snowstorm
 	namespace
 	{
 		constexpr uint32_t kVersion = 2; // content-addressed name
+
+		std::filesystem::path EngineMeshCacheDir()
+		{
+			return DerivedDataPath("mesh", 0, ".json").parent_path();
+		}
+	}
+
+	std::filesystem::path MeshMetaCacheIO::GetCachePathIn(const std::filesystem::path& dir, const uint64_t sourceHash, const int submeshIndex)
+	{
+		const uint64_t key = DerivedDataKey(sourceHash, kVersion, std::as_bytes(std::span(&submeshIndex, 1)));
+		return dir / DerivedDataPath("mesh", key, ".json").filename();
 	}
 
 	std::filesystem::path MeshMetaCacheIO::GetCachePath(const uint64_t sourceHash, const int submeshIndex)
 	{
-		return DerivedDataPath("mesh", DerivedDataKey(sourceHash, kVersion, std::as_bytes(std::span(&submeshIndex, 1))), ".json");
+		return GetCachePathIn(EngineMeshCacheDir(), sourceHash, submeshIndex);
 	}
 
 	std::optional<MeshBounds> MeshMetaCacheIO::Load(const std::filesystem::path& sourcePath, const int submeshIndex)
+	{
+		return LoadFrom(EngineMeshCacheDir(), sourcePath, submeshIndex);
+	}
+
+	std::optional<MeshBounds> MeshMetaCacheIO::LoadFrom(const std::filesystem::path& dir, const std::filesystem::path& sourcePath,
+	                                                    const int submeshIndex)
 	{
 		const uint64_t sourceHash = SourceHashIndex::Get().Hash(sourcePath);
 		if (sourceHash == 0)
 			return std::nullopt;
 
-		std::ifstream in(GetCachePath(sourceHash, submeshIndex));
+		std::ifstream in(GetCachePathIn(dir, sourceHash, submeshIndex));
 		if (!in.is_open())
 			return std::nullopt;
 
 		const json root = json::parse(in, nullptr, /*allow_exceptions=*/false);
-		if (!root.is_object() || root.value("Version", 0u) != kVersion || !root.contains("Bounds") || !root["Bounds"].is_object())
+		if (!root.is_object() || !root.contains("Version") || root["Version"] != kVersion || !root.contains("Bounds") || !root["Bounds"].is_object())
 			return std::nullopt;
 
 		MeshBounds bounds{};
@@ -50,6 +67,12 @@ namespace Snowstorm
 
 	bool MeshMetaCacheIO::Save(const std::filesystem::path& sourcePath, const int submeshIndex, const MeshBounds& bounds)
 	{
+		return SaveTo(EngineMeshCacheDir(), sourcePath, submeshIndex, bounds);
+	}
+
+	bool MeshMetaCacheIO::SaveTo(const std::filesystem::path& dir, const std::filesystem::path& sourcePath, const int submeshIndex,
+	                             const MeshBounds& bounds)
+	{
 		const uint64_t sourceHash = SourceHashIndex::Get().Hash(sourcePath);
 		if (sourceHash == 0)
 			return false;
@@ -61,7 +84,7 @@ namespace Snowstorm
 		b["SphereRadius"] = bounds.Sphere.Radius;
 		const json root = {{"Version", kVersion}, {"Bounds", std::move(b)}};
 
-		return WriteFileAtomic(GetCachePath(sourceHash, submeshIndex),
+		return WriteFileAtomic(GetCachePathIn(dir, sourceHash, submeshIndex),
 		                       [&](std::ostream& out)
 		                       { return static_cast<bool>(out << root.dump(2)); });
 	}

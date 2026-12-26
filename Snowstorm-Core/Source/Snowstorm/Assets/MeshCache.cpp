@@ -25,18 +25,38 @@ namespace Snowstorm
 		};
 	}
 
+	namespace
+	{
+		std::filesystem::path EngineMeshCacheDir()
+		{
+			return DerivedDataPath("mesh", 0, ".ssmesh").parent_path();
+		}
+	}
+
+	std::filesystem::path MeshCacheIO::GetCachePathIn(const std::filesystem::path& dir, const uint64_t sourceHash, const int submeshIndex)
+	{
+		const uint64_t key = DerivedDataKey(sourceHash, kVersion, std::as_bytes(std::span(&submeshIndex, 1)));
+		return dir / DerivedDataPath("mesh", key, ".ssmesh").filename();
+	}
+
 	std::filesystem::path MeshCacheIO::GetCachePath(const uint64_t sourceHash, const int submeshIndex)
 	{
-		return DerivedDataPath("mesh", DerivedDataKey(sourceHash, kVersion, std::as_bytes(std::span(&submeshIndex, 1))), ".ssmesh");
+		return GetCachePathIn(EngineMeshCacheDir(), sourceHash, submeshIndex);
 	}
 
 	std::optional<CookedMesh> MeshCacheIO::Load(const std::filesystem::path& sourcePath, const int submeshIndex)
+	{
+		return LoadFrom(EngineMeshCacheDir(), sourcePath, submeshIndex);
+	}
+
+	std::optional<CookedMesh> MeshCacheIO::LoadFrom(const std::filesystem::path& dir, const std::filesystem::path& sourcePath,
+	                                                const int submeshIndex)
 	{
 		const uint64_t sourceHash = SourceHashIndex::Get().Hash(sourcePath);
 		if (sourceHash == 0)
 			return std::nullopt;
 
-		const auto path = GetCachePath(sourceHash, submeshIndex);
+		const auto path = GetCachePathIn(dir, sourceHash, submeshIndex);
 		std::ifstream in(path, std::ios::binary);
 		if (!in.is_open())
 			return std::nullopt;
@@ -70,6 +90,12 @@ namespace Snowstorm
 
 	bool MeshCacheIO::Save(const std::filesystem::path& sourcePath, const int submeshIndex, const CookedMesh& mesh)
 	{
+		return SaveTo(EngineMeshCacheDir(), sourcePath, submeshIndex, mesh);
+	}
+
+	bool MeshCacheIO::SaveTo(const std::filesystem::path& dir, const std::filesystem::path& sourcePath, const int submeshIndex,
+	                         const CookedMesh& mesh)
+	{
 		if (mesh.Vertices.empty() || mesh.Indices.empty())
 			return false;
 
@@ -82,7 +108,7 @@ namespace Snowstorm
 		h.VertexCount = mesh.Vertices.size();
 		h.IndexCount = mesh.Indices.size();
 
-		return WriteFileAtomic(GetCachePath(sourceHash, submeshIndex), [&](std::ostream& out)
+		return WriteFileAtomic(GetCachePathIn(dir, sourceHash, submeshIndex), [&](std::ostream& out)
 		                       {
 			out.write(reinterpret_cast<const char*>(&h), sizeof(h));
 			out.write(reinterpret_cast<const char*>(mesh.Vertices.data()),

@@ -32,5 +32,12 @@ namespace Snowstorm
 
 		// Returns false on failure; the next load then re-parses, never a crash.
 		static bool Save(const std::filesystem::path& sourcePath, int submeshIndex, const CookedMesh& mesh);
+
+		// Same as Load/Save against an explicit cache directory (the tests' seam).
+		static std::filesystem::path GetCachePathIn(const std::filesystem::path& dir, uint64_t sourceHash, int submeshIndex);
+		static std::optional<CookedMesh> LoadFrom(const std::filesystem::path& dir, const std::filesystem::path& sourcePath,
+		                                          int submeshIndex);
+		static bool SaveTo(const std::filesystem::path& dir, const std::filesystem::path& sourcePath, int submeshIndex,
+		                   const CookedMesh& mesh);
 	};
 }
