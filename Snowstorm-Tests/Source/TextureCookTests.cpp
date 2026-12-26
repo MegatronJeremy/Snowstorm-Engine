@@ -198,6 +198,10 @@ TEST_CASE("A texture blob is named by its source content and cook key", "[textur
 	CHECK(TextureCacheIO::GetCachePath(source, albedo) == TextureCacheIO::GetCachePath(source, albedo));
 	CHECK(TextureCacheIO::GetCachePath(source + 1, albedo) != TextureCacheIO::GetCachePath(source, albedo));
 	CHECK(TextureCacheIO::GetCachePath(source, albedo).extension() == ".sstex");
+	// The sRGB and linear views of an Unknown-role texture are two cooks
+	const TextureCookKey srgb = PlanTextureCook(TextureRole::Unknown, true, false, 0).Key;
+	const TextureCookKey linear = PlanTextureCook(TextureRole::Unknown, false, false, 0).Key;
+	CHECK(TextureCacheIO::GetCachePath(source, srgb) != TextureCacheIO::GetCachePath(source, linear));
 }
 
 TEST_CASE("Every quality tier cooks under its own cache key", "[texturecook]")

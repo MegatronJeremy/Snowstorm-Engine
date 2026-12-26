@@ -1,13 +1,16 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Snowstorm/Assets/TextureCache.hpp"
+#include "Snowstorm/Render/TextureCook.hpp"
 #include "Snowstorm/Utility/Hash.hpp"
 
 #include <atomic>
 #include <chrono>
 #include <fstream>
 #include <iterator>
+#include <latch>
 #include <string>
+#include <thread>
 
 using namespace Snowstorm;
 namespace fs = std::filesystem;
@@ -40,7 +43,18 @@ namespace
 		{
 			std::error_code ec;
 			fs::remove_all(Dir, ec);
-			fs::remove(Blob, ec);
+			fs::remove_all(Blob, ec);
+			fs::remove_all(Blob.string() + ".tmp", ec);
+		}
+
+		// Temp files are named <blob>.<writer>.tmp, so any that survived a Save share the blob's prefix.
+		size_t TempCount() const
+		{
+			const std::string prefix = Blob.filename().string() + ".";
+			size_t n = 0;
+			for (const auto& entry : fs::directory_iterator(Blob.parent_path()))
+				n += entry.path().filename().string().starts_with(prefix) ? 1 : 0;
+			return n;
 		}
 
 		void WriteSource(const std::string& text) const { std::ofstream(Source, std::ios::binary) << Unique << text; }
@@ -251,4 +265,82 @@ TEST_CASE("TextureCache: Save returns false for a source that cannot be read", "
 {
 	Fixture f;
 	CHECK_FALSE(TextureCacheIO::Save(f.Dir / "absent.png", MakeRgba8(), f.Key));
+}
+
+TEST_CASE("TextureCache: Save returns false when the target is unwritable", "[assets][texturecache]")
+{
+	Fixture f;
+	// A non-empty directory squatting on the blob path: it can be neither replaced nor removed.
+	fs::create_directories(f.Blob / "occupied");
+	CHECK_FALSE(TextureCacheIO::Save(f.Source, MakeRgba8(), f.Key));
+	CHECK(fs::is_directory(f.Blob));
+	CHECK(f.TempCount() == 0);
+}
+
+TEST_CASE("TextureCache: Save does not write through a temp name shared between writers", "[assets][texturecache]")
+{
+	Fixture f;
+	fs::create_directories(f.Blob.string() + ".tmp");
+	CHECK(TextureCacheIO::Save(f.Source, MakeRgba8(), f.Key));
+	CHECK(TextureCacheIO::Load(f.Source, f.Key).has_value());
+}
+
+TEST_CASE("TextureCache: concurrent writers of one blob publish a whole blob", "[assets][texturecache]")
+{
+	Fixture f;
+	// Large enough that one Save takes several writes, so two writers sharing a file would interleave.
+	CookedTexture a = MakeRgba8();
+	a.Width = 256;
+	a.Height = 256;
+	a.Levels = {Pattern(256 * 256 * 4, 1)};
+	CookedTexture b = a;
+	b.Levels = {Pattern(256 * 256 * 4, 100)};
+
+	// Loads race the other writer, since a later solo Save would hide a torn blob. A load may miss while the blob
+	// is being replaced, but whatever does load has to be one writer's bytes in full.
+	std::latch start(2);
+	std::atomic<int> loads{0};
+	std::atomic<int> torn{0};
+	const auto writeAndCheck = [&](const CookedTexture& tex)
+	{
+		start.arrive_and_wait();
+		for (int i = 0; i < 100; ++i)
+		{
+			(void)TextureCacheIO::Save(f.Source, tex, f.Key);
+			if (const auto loaded = TextureCacheIO::Load(f.Source, f.Key))
+			{
+				++loads;
+				torn += loaded->Levels != a.Levels && loaded->Levels != b.Levels ? 1 : 0;
+			}
+		}
+	};
+	std::thread other(writeAndCheck, std::cref(b));
+	writeAndCheck(a);
+	other.join();
+
+	CHECK(loads > 0);
+	CHECK(torn == 0);
+	CHECK(f.TempCount() == 0);
+}
+
+TEST_CASE("TextureCache: the sRGB and linear cooks of an Unknown-role texture keep separate blobs", "[assets][texturecache]")
+{
+	Fixture f;
+	const TextureCookKey srgb{static_cast<uint8_t>(TextureRole::Unknown), static_cast<uint8_t>(MipSpace::SRGB), 0, kTextureEncoderRevision};
+	TextureCookKey linear = srgb;
+	linear.MipSpace = static_cast<uint8_t>(MipSpace::Linear);
+
+	REQUIRE(TextureCacheIO::Save(f.Source, MakeRgba8(), srgb));
+	REQUIRE(TextureCacheIO::Save(f.Source, MakeBc1(), linear));
+
+	const auto loadedSrgb = TextureCacheIO::Load(f.Source, srgb);
+	const auto loadedLinear = TextureCacheIO::Load(f.Source, linear);
+	std::error_code ec;
+	fs::remove(TextureCacheIO::GetCachePath(HashFileContents(f.Source), srgb), ec);
+	fs::remove(TextureCacheIO::GetCachePath(HashFileContents(f.Source), linear), ec);
+
+	REQUIRE(loadedSrgb.has_value());
+	REQUIRE(loadedLinear.has_value());
+	CheckSame(*loadedSrgb, MakeRgba8());
+	CheckSame(*loadedLinear, MakeBc1());
 }

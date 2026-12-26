@@ -67,6 +67,6 @@ namespace Snowstorm
 		}
 		// A reader holding the target open blocks the replace on Windows; a content-addressed target already holds these bytes.
 		std::filesystem::remove(tmp, ec);
-		return std::filesystem::exists(path, ec);
+		return std::filesystem::is_regular_file(path, ec);
 	}
 }
