@@ -558,7 +558,7 @@ shadow map, so shadowing is a constant across them rather than something they me
 
 ### Emissive NEE convergence (`Emitters.world`)
 
-`render.pathtrace.emissivenee` (#154) changes only the path tracer's noise, so NEE on and off must converge to the same image. `Projects/Sandbox/assets/scenes/Emitters.world` is the scene for that check: a closed room with a black sky and no analytic lights, lit only by a ceiling panel, a thin cool wall strip and a small warm cube (different sizes, powers and orientations, one of them a 12-triangle mesh), with a glossy floor and a metal block so both MIS strategies carry weight. Every surface is flat-shaded, so it does not exercise smooth normals.
+`render.pathtrace.emissivenee` (#154) changes only the path tracer's noise, so NEE on and off must converge to the same image. `Projects/Sandbox/assets/scenes/Emitters.world` is the scene for that check: a room open towards the camera, with a black sky and no analytic lights, lit only by a ceiling panel, a thin cool wall strip and a small warm cube (different sizes, powers and orientations, one of them a 12-triangle mesh), with a glossy floor and a metal block so both MIS strategies carry weight. Every surface is flat-shaded, so it does not exercise smooth normals.
 
 Build Release, then run both commands from the repo root:
 
@@ -570,11 +570,11 @@ build\Snowstorm-Runtime\Release\Snowstorm-Runtime.exe --config.ignore --startup.
 Compare the linear captures (`_hdr.npy`), not the tonemapped ones:
 
 ```
-py -c "import numpy as n; a,b=[n.load(f'emitters-nee-{m}_hdr.npy')[...,:3].astype('f8') for m in ('off','on')]; print('mean on/off', b.mean((0,1))/a.mean((0,1))); k=lambda x: x[:x.shape[0]//32*32,:x.shape[1]//32*32].reshape(x.shape[0]//32,32,x.shape[1]//32,32,3).mean((1,3)); print('median 32px block error', n.median(abs(k(b)-k(a))/(k(a)+1e-3)))"
+py -c "import numpy as n; a,b=[n.load(f'emitters-nee-{m}_hdr.npy')[...,:3].astype('f8') for m in ('off','on')]; print('mean on/off', b.mean((0,1))/a.mean((0,1))); k=lambda x: x[:x.shape[0]//32*32,:x.shape[1]//32*32].reshape(x.shape[0]//32,32,x.shape[1]//32,32,3).mean((1,3)); print('32px block error median, p99', n.percentile(abs(k(b)-k(a))/(k(a)+1e-3),[50,99]))"
 ```
 
 - **Bounces must stay at 32.** At a cap of N, the NEE arm adds light over one more segment at the last bounce (MIS-weighted) than the BSDF-only arm can reach, so a low cap reads as bias. The clamps are 0 because they cut the two arms' samples differently.
-- **Bias does not shrink with samples, noise does.** Pass: the mean ratio is near 1 (1% is a heuristic, not a measured floor) and the block error falls when `--quality.capture.frames` is raised to 8192 (with `--quality.capture.maxframes=20000`). The BSDF-only arm is the noisy one.
+- **Bias does not shrink with samples, noise does.** Pass: the mean ratio is near 1 (1% is a heuristic, not a measured floor) and both block error numbers fall when `--quality.capture.frames` is raised to 8192 (with `--quality.capture.maxframes=20000`). The BSDF-only arm is the noisy one. A p99 that stays flat is a local bias, which the median alone hides when it covers less than half the frame.
 
 ## Image-quality gate UNDER MOTION (run after any change to TAA, a denoiser, or reprojection)
 
