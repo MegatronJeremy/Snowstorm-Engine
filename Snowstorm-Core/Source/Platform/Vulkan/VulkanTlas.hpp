@@ -23,7 +23,7 @@ namespace Snowstorm
 		[[nodiscard]] VkAccelerationStructureKHR GetHandle() const { return m_AccelStruct; }
 
 	private:
-		void Destroy();
+		void RetireAccelStruct();
 
 		std::string m_DebugName;
 

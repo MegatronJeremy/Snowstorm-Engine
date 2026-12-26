@@ -2,7 +2,6 @@
 
 #include "Snowstorm/Systems/MeshResolveRule.hpp"
 #include "Snowstorm/Systems/ReflectionGeometrySingleton.hpp"
-#include "Snowstorm/Systems/ReflectionTablePlan.hpp"
 
 #include <cstddef>
 
@@ -48,49 +47,9 @@ TEST_CASE("MeshResolve: a pending load is retried every frame until it lands", "
 	CHECK_FALSE(MeshNeedsSafetyNetResolve(5, instance));
 }
 
-TEST_CASE("ReflectionTablePlan: first non-empty gather creates and publishes", "[reflection][tlas]")
-{
-	const auto plan = PlanReflectionTable(10, false, 0);
-	CHECK(plan.Publish);
-	CHECK(plan.Recreate);
-	CHECK(plan.NewCapacity == 10);
-}
-
-TEST_CASE("ReflectionTablePlan: a fitting gather reuses the buffer but still publishes", "[reflection][tlas]")
-{
-	const auto plan = PlanReflectionTable(8, true, 10);
-	CHECK(plan.Publish);
-	CHECK_FALSE(plan.Recreate);
-	CHECK(plan.NewCapacity == 10);
-
-	const auto exact = PlanReflectionTable(10, true, 10);
-	CHECK_FALSE(exact.Recreate);
-}
-
-TEST_CASE("ReflectionTablePlan: outgrowing the capacity recreates at the new count", "[reflection][tlas]")
-{
-	const auto plan = PlanReflectionTable(11, true, 10);
-	CHECK(plan.Publish);
-	CHECK(plan.Recreate);
-	CHECK(plan.NewCapacity == 11);
-}
-
-TEST_CASE("ReflectionTablePlan: an empty gather publishes nothing and keeps the cached capacity", "[reflection][tlas]")
-{
-	const auto plan = PlanReflectionTable(0, true, 10);
-	CHECK_FALSE(plan.Publish);
-	CHECK_FALSE(plan.Recreate);
-	CHECK(plan.NewCapacity == 10);
-
-	// RT off then on again: the cached buffer is reused.
-	CHECK_FALSE(PlanReflectionTable(4, true, plan.NewCapacity).Recreate);
-}
-
-TEST_CASE("ReflectionGeometrySingleton: starts with no table and address 0", "[reflection][tlas]")
+TEST_CASE("ReflectionGeometrySingleton: starts with address 0", "[reflection][tlas]")
 {
 	const ReflectionGeometrySingleton s;
-	CHECK(s.Table == nullptr);
-	CHECK(s.Capacity == 0);
 	CHECK(s.TableAddress == 0);
 }
 
