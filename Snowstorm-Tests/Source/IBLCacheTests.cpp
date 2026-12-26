@@ -3,6 +3,7 @@
 #include "Snowstorm/Assets/IBLCache.hpp"
 
 #include <filesystem>
+#include <vector>
 
 using namespace Snowstorm;
 
@@ -133,6 +134,7 @@ TEST_CASE("IBL cache round-trips the cooked maps", "[ibl][cache]")
 	CHECK_FALSE(IBLCacheIO::Load(kHash ^ 0x1, kIrr, kPref, kPrefMips, kLut).has_value());
 	// Dimension mismatch -> miss (guards against a stale file from a different bake config).
 	CHECK_FALSE(IBLCacheIO::Load(kHash, kIrr + 1, kPref, kPrefMips, kLut).has_value());
+	CHECK_FALSE(std::filesystem::exists(IBLCacheIO::GetCachePath(kHash)));
 
 	std::error_code ec;
 	std::filesystem::remove(IBLCacheIO::GetCachePath(kHash), ec);
@@ -165,4 +167,48 @@ TEST_CASE("IBL cache refuses an all-zero payload", "[ibl][cache]")
 	REQUIRE(IBLCacheIO::Save(kHash, ibl));
 	CHECK(IBLCacheIO::Load(kHash, kSize, kSize, kMips, kSize).has_value());
 	std::filesystem::remove(IBLCacheIO::GetCachePath(kHash), ec);
+}
+
+TEST_CASE("IBL cache deletes a truncated blob", "[ibl][cache]")
+{
+	constexpr uint32_t kSize = 2;
+	constexpr uint32_t kMips = 2;
+	constexpr uint64_t kHash = 0xFEDCBA9876543210ull;
+
+	CookedIBL ibl;
+	ibl.IrradianceSize = kSize;
+	ibl.PrefilteredSize = kSize;
+	ibl.PrefilteredMips = kMips;
+	ibl.BRDFLutSize = kSize;
+	ibl.Irradiance.assign(6, std::vector<std::vector<uint8_t>>(1, std::vector<uint8_t>(4, 1)));
+	ibl.Prefiltered.assign(6, std::vector<std::vector<uint8_t>>(kMips, std::vector<uint8_t>(4, 1)));
+	ibl.BRDFLut.assign(4, 1);
+
+	REQUIRE(IBLCacheIO::Save(kHash, ibl));
+	const std::filesystem::path path = IBLCacheIO::GetCachePath(kHash);
+	std::filesystem::resize_file(path, std::filesystem::file_size(path) - 2);
+
+	CHECK_FALSE(IBLCacheIO::Load(kHash, kSize, kSize, kMips, kSize).has_value());
+	CHECK_FALSE(std::filesystem::exists(path));
+}
+
+TEST_CASE("IBL cache eviction drops least recently used first until the cap fits", "[ibl][cache]")
+{
+	const std::vector<IBLCacheEntry> entries = {
+	    {"a", 100, 30}, {"b", 100, 10}, {"c", 100, 20}, {"d", 100, 40}};
+
+	CHECK(PlanIBLCacheEviction(entries, 0).empty());
+	CHECK(PlanIBLCacheEviction(entries, 400).empty());
+	CHECK(PlanIBLCacheEviction(entries, 1000).empty());
+	CHECK(PlanIBLCacheEviction(entries, 399) == std::vector<size_t>{1});
+	CHECK(PlanIBLCacheEviction(entries, 250) == std::vector<size_t>{1, 2});
+	CHECK(PlanIBLCacheEviction(entries, 50) == std::vector<size_t>{1, 2, 0, 3});
+	CHECK(PlanIBLCacheEviction({}, 10).empty());
+}
+
+TEST_CASE("IBL cache eviction breaks mtime ties by path", "[ibl][cache]")
+{
+	const std::vector<IBLCacheEntry> entries = {{"z", 10, 5}, {"a", 10, 5}, {"m", 10, 5}};
+	CHECK(PlanIBLCacheEviction(entries, 20) == std::vector<size_t>{1});
+	CHECK(PlanIBLCacheEviction(entries, 10) == std::vector<size_t>{1, 2});
 }
