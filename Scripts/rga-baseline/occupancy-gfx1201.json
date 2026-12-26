@@ -28,7 +28,7 @@
       "scratch": 0.0,
       "vgpr_spills": 0.0,
       "sgpr_spills": 0.0,
-      "isa_size": 32448.0,
+      "isa_size": 32904.0,
       "permutations": 2
     },
     "DefaultLit.frag[noinlineshadow]": {
@@ -38,7 +38,7 @@
       "scratch": 0.0,
       "vgpr_spills": 0.0,
       "sgpr_spills": 0.0,
-      "isa_size": 12704.0,
+      "isa_size": 13144.0,
       "permutations": 2
     },
     "DepthNormal.frag": {
