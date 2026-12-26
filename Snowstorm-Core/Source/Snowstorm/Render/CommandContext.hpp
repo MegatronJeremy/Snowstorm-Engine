@@ -45,6 +45,10 @@ namespace Snowstorm
 		                         float minDepth = 0.0f, float maxDepth = 1.0f) = 0;
 		virtual void SetScissor(uint32_t x, uint32_t y, uint32_t width, uint32_t height) = 0;
 
+		// Fills a rectangle of the current render pass's first color attachment, in pixels from the top left.
+		// Needs no shader or pipeline. The rectangle must be non-empty and inside the target.
+		virtual void ClearColorRect(const glm::vec4& color, uint32_t x, uint32_t y, uint32_t width, uint32_t height) = 0;
+
 		// Pipeline and Resources
 		virtual void BindPipeline(const Ref<Pipeline>& pipeline) = 0;
 

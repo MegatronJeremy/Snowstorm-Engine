@@ -1,0 +1,705 @@
+{
+ "Entities": [
+  {
+   "Name": "Main Camera",
+   "UUID": "1697955810757244958",
+   "Components": {
+    "Snowstorm::CameraComponent": {
+     "Projection": "Orthographic",
+     "RenderPath": "Canvas2D",
+     "BackgroundColor": [
+      0.02,
+      0.03,
+      0.08,
+      1.0
+     ],
+     "OrthographicSize": 10.0,
+     "OrthographicNear": -10.0,
+     "OrthographicFar": 10.0,
+     "Primary": true
+    },
+    "Snowstorm::TransformComponent": {
+     "Position": [
+      0.0,
+      0.0,
+      5.0
+     ],
+     "Rotation": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "Scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
+  },
+  {
+   "Name": "Region 0,0",
+   "UUID": "3100000000000000001",
+   "Components": {
+    "Snowstorm::SpriteComponent": {
+     "Texture": "15489220767351234531",
+     "Size": [
+      2.0,
+      2.0
+     ],
+     "Pivot": [
+      0.5,
+      0.5
+     ],
+     "Tint": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "Rect": [
+      0.0,
+      0.0,
+      128.0,
+      128.0
+     ],
+     "FlipX": false,
+     "FlipY": false,
+     "Layer": 0,
+     "Order": 0,
+     "Filter": "Nearest"
+    },
+    "Snowstorm::TransformComponent": {
+     "Position": [
+      -6.0,
+      2.5,
+      0.0
+     ],
+     "Rotation": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "Scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
+  },
+  {
+   "Name": "Region 1280,0",
+   "UUID": "3100000000000000002",
+   "Components": {
+    "Snowstorm::SpriteComponent": {
+     "Texture": "15489220767351234531",
+     "Size": [
+      2.0,
+      2.0
+     ],
+     "Pivot": [
+      0.5,
+      0.5
+     ],
+     "Tint": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "Rect": [
+      1280.0,
+      0.0,
+      128.0,
+      128.0
+     ],
+     "FlipX": false,
+     "FlipY": false,
+     "Layer": 0,
+     "Order": 0,
+     "Filter": "Nearest"
+    },
+    "Snowstorm::TransformComponent": {
+     "Position": [
+      -3.5,
+      2.5,
+      0.0
+     ],
+     "Rotation": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "Scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
+  },
+  {
+   "Name": "Region 896,768",
+   "UUID": "3100000000000000003",
+   "Components": {
+    "Snowstorm::SpriteComponent": {
+     "Texture": "15489220767351234531",
+     "Size": [
+      2.0,
+      2.0
+     ],
+     "Pivot": [
+      0.5,
+      0.5
+     ],
+     "Tint": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "Rect": [
+      896.0,
+      768.0,
+      128.0,
+      128.0
+     ],
+     "FlipX": false,
+     "FlipY": false,
+     "Layer": 0,
+     "Order": 0,
+     "Filter": "Nearest"
+    },
+    "Snowstorm::TransformComponent": {
+     "Position": [
+      -1.0,
+      2.5,
+      0.0
+     ],
+     "Rotation": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "Scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
+  },
+  {
+   "Name": "Region 256,768",
+   "UUID": "3100000000000000004",
+   "Components": {
+    "Snowstorm::SpriteComponent": {
+     "Texture": "15489220767351234531",
+     "Size": [
+      2.0,
+      2.0
+     ],
+     "Pivot": [
+      0.5,
+      0.5
+     ],
+     "Tint": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "Rect": [
+      256.0,
+      768.0,
+      128.0,
+      128.0
+     ],
+     "FlipX": false,
+     "FlipY": false,
+     "Layer": 0,
+     "Order": 0,
+     "Filter": "Nearest"
+    },
+    "Snowstorm::TransformComponent": {
+     "Position": [
+      -6.0,
+      0.0,
+      0.0
+     ],
+     "Rotation": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "Scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
+  },
+  {
+   "Name": "Region 0,1280",
+   "UUID": "3100000000000000005",
+   "Components": {
+    "Snowstorm::SpriteComponent": {
+     "Texture": "15489220767351234531",
+     "Size": [
+      2.0,
+      2.0
+     ],
+     "Pivot": [
+      0.5,
+      0.5
+     ],
+     "Tint": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "Rect": [
+      0.0,
+      1280.0,
+      128.0,
+      128.0
+     ],
+     "FlipX": false,
+     "FlipY": false,
+     "Layer": 0,
+     "Order": 0,
+     "Filter": "Nearest"
+    },
+    "Snowstorm::TransformComponent": {
+     "Position": [
+      -3.5,
+      0.0,
+      0.0
+     ],
+     "Rotation": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "Scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
+  },
+  {
+   "Name": "Region 768,1280",
+   "UUID": "3100000000000000006",
+   "Components": {
+    "Snowstorm::SpriteComponent": {
+     "Texture": "15489220767351234531",
+     "Size": [
+      2.0,
+      2.0
+     ],
+     "Pivot": [
+      0.5,
+      0.5
+     ],
+     "Tint": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "Rect": [
+      768.0,
+      1280.0,
+      128.0,
+      128.0
+     ],
+     "FlipX": false,
+     "FlipY": false,
+     "Layer": 0,
+     "Order": 0,
+     "Filter": "Nearest"
+    },
+    "Snowstorm::TransformComponent": {
+     "Position": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "Rotation": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "Scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
+  },
+  {
+   "Name": "Region 1024,1280",
+   "UUID": "3100000000000000007",
+   "Components": {
+    "Snowstorm::SpriteComponent": {
+     "Texture": "15489220767351234531",
+     "Size": [
+      2.0,
+      2.0
+     ],
+     "Pivot": [
+      0.5,
+      0.5
+     ],
+     "Tint": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "Rect": [
+      1024.0,
+      1280.0,
+      128.0,
+      128.0
+     ],
+     "FlipX": false,
+     "FlipY": false,
+     "Layer": 0,
+     "Order": 0,
+     "Filter": "Nearest"
+    },
+    "Snowstorm::TransformComponent": {
+     "Position": [
+      -6.0,
+      -2.5,
+      0.0
+     ],
+     "Rotation": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "Scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
+  },
+  {
+   "Name": "Region 2432,1408",
+   "UUID": "3100000000000000008",
+   "Components": {
+    "Snowstorm::SpriteComponent": {
+     "Texture": "15489220767351234531",
+     "Size": [
+      2.0,
+      2.0
+     ],
+     "Pivot": [
+      0.5,
+      0.5
+     ],
+     "Tint": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "Rect": [
+      2432.0,
+      1408.0,
+      128.0,
+      128.0
+     ],
+     "FlipX": false,
+     "FlipY": false,
+     "Layer": 0,
+     "Order": 0,
+     "Filter": "Nearest"
+    },
+    "Snowstorm::TransformComponent": {
+     "Position": [
+      -3.5,
+      -2.5,
+      0.0
+     ],
+     "Rotation": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "Scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
+  },
+  {
+   "Name": "Region 2432,1536",
+   "UUID": "3100000000000000009",
+   "Components": {
+    "Snowstorm::SpriteComponent": {
+     "Texture": "15489220767351234531",
+     "Size": [
+      2.0,
+      2.0
+     ],
+     "Pivot": [
+      0.5,
+      0.5
+     ],
+     "Tint": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "Rect": [
+      2432.0,
+      1536.0,
+      128.0,
+      128.0
+     ],
+     "FlipX": false,
+     "FlipY": false,
+     "Layer": 0,
+     "Order": 0,
+     "Filter": "Nearest"
+    },
+    "Snowstorm::TransformComponent": {
+     "Position": [
+      -1.0,
+      -2.5,
+      0.0
+     ],
+     "Rotation": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "Scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
+  },
+  {
+   "Name": "Whole Texture",
+   "UUID": "3200000000000000001",
+   "Components": {
+    "Snowstorm::SpriteComponent": {
+     "Texture": "15489220767351234531",
+     "Size": [
+      4.0,
+      2.6
+     ],
+     "Pivot": [
+      0.5,
+      0.5
+     ],
+     "Tint": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "Rect": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "FlipX": false,
+     "FlipY": false,
+     "Layer": 0,
+     "Order": 0,
+     "Filter": "Nearest"
+    },
+    "Snowstorm::TransformComponent": {
+     "Position": [
+      3.5,
+      2.5,
+      0.0
+     ],
+     "Rotation": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "Scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
+  },
+  {
+   "Name": "Region Flip X",
+   "UUID": "3200000000000000002",
+   "Components": {
+    "Snowstorm::SpriteComponent": {
+     "Texture": "15489220767351234531",
+     "Size": [
+      2.0,
+      2.0
+     ],
+     "Pivot": [
+      0.5,
+      0.5
+     ],
+     "Tint": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "Rect": [
+      1280.0,
+      0.0,
+      128.0,
+      128.0
+     ],
+     "FlipX": true,
+     "FlipY": false,
+     "Layer": 0,
+     "Order": 0,
+     "Filter": "Nearest"
+    },
+    "Snowstorm::TransformComponent": {
+     "Position": [
+      2.5,
+      -0.5,
+      0.0
+     ],
+     "Rotation": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "Scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
+  },
+  {
+   "Name": "Region Flip Y",
+   "UUID": "3200000000000000003",
+   "Components": {
+    "Snowstorm::SpriteComponent": {
+     "Texture": "15489220767351234531",
+     "Size": [
+      2.0,
+      2.0
+     ],
+     "Pivot": [
+      0.5,
+      0.5
+     ],
+     "Tint": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "Rect": [
+      1280.0,
+      0.0,
+      128.0,
+      128.0
+     ],
+     "FlipX": false,
+     "FlipY": true,
+     "Layer": 0,
+     "Order": 0,
+     "Filter": "Nearest"
+    },
+    "Snowstorm::TransformComponent": {
+     "Position": [
+      5.0,
+      -0.5,
+      0.0
+     ],
+     "Rotation": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "Scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
+  },
+  {
+   "Name": "Region Tinted",
+   "UUID": "3200000000000000004",
+   "Components": {
+    "Snowstorm::SpriteComponent": {
+     "Texture": "15489220767351234531",
+     "Size": [
+      2.0,
+      2.0
+     ],
+     "Pivot": [
+      0.5,
+      0.5
+     ],
+     "Tint": [
+      1.0,
+      0.6,
+      0.6,
+      0.7
+     ],
+     "Rect": [
+      0.0,
+      1280.0,
+      128.0,
+      128.0
+     ],
+     "FlipX": false,
+     "FlipY": false,
+     "Layer": 0,
+     "Order": 0,
+     "Filter": "Nearest"
+    },
+    "Snowstorm::TransformComponent": {
+     "Position": [
+      3.75,
+      -3.0,
+      0.0
+     ],
+     "Rotation": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "Scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
+  }
+ ],
+ "Scene": "SpriteAtlas"
+}
