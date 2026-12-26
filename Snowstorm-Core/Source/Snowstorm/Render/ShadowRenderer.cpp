@@ -137,7 +137,7 @@ namespace Snowstorm
 
 			                  for (uint32_t i = 0; i < fit.Count; ++i)
 			                  {
-				                  // BeginScene drops the previous cascade's batches; instances keep appending.
+				                  // BeginScene drops the previous cascade's batches while instances keep appending.
 				                  r.BeginScene(lightCam, glm::vec3(0.0f), BorrowContext(c), fc.FrameIndex);
 				                  const Frustum volume = Frustum::FromViewProjection(fit.ViewProj[i]);
 				                  for (const Caster& caster : gathered)
