@@ -6,8 +6,10 @@
 #include "Snowstorm/Components/CameraComponent.hpp"
 #include "Snowstorm/Components/CameraTargetComponent.hpp"
 #include "Snowstorm/Components/CameraRuntimeComponent.hpp"
+#include "Snowstorm/Render/CameraPixelPerfect.hpp"
 #include "Snowstorm/Render/PixelPerfect.hpp"
 
+#include <optional>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <unordered_set>
@@ -36,12 +38,6 @@ namespace Snowstorm
 		// This uses glm defaults. If you use Vulkan (0..1 Z) you likely want:
 		// - glm::perspectiveRH_ZO
 		// - and possibly flip Y (proj[1][1] *= -1)
-		bool IsPixelPerfect(const CameraComponent& cam)
-		{
-			return cam.RenderPath == CameraComponent::RenderPathType::Canvas2D &&
-			       cam.Projection == CameraComponent::ProjectionType::Orthographic && cam.PixelsPerUnit > 0.0f;
-		}
-
 		glm::mat4 BuildProjection(const CameraComponent& cam, float aspect, const ViewportComponent& vp)
 		{
 			if (cam.Projection == CameraComponent::ProjectionType::Perspective)
@@ -51,10 +47,15 @@ namespace Snowstorm
 
 			// OrthographicSize is “height” in world units (common convention)
 			float size = cam.OrthographicSize;
-			if (IsPixelPerfect(cam))
+			if (const auto frame = LowResFrame(cam, static_cast<int>(vp.Size.x), static_cast<int>(vp.Size.y)))
 			{
-				const int scale = PixelPerfectScale(vp.Size.x, vp.Size.y, cam.ReferenceResolution.x, cam.ReferenceResolution.y);
-				size = PixelPerfectOrthographicSize(vp.Size.y, cam.PixelsPerUnit, scale);
+				// The projection covers the target, not the viewport.
+				size = static_cast<float>(frame->TargetHeight) / cam.PixelsPerUnit;
+				aspect = static_cast<float>(frame->TargetWidth) / static_cast<float>(frame->TargetHeight);
+			}
+			else if (IsPixelPerfect(cam))
+			{
+				size = PixelPerfectOrthographicSize(vp.Size.y, cam.PixelsPerUnit, 1);
 			}
 			const float halfH = size * 0.5f;
 			const float halfW = halfH * aspect;
@@ -180,8 +181,9 @@ namespace Snowstorm
 			glm::mat4 world = tr;
 			if (IsPixelPerfect(cam))
 			{
-				world[3][0] = SnapToTexel(world[3][0], cam.PixelsPerUnit);
-				world[3][1] = SnapToTexel(world[3][1], cam.PixelsPerUnit);
+				const auto frame = LowResFrame(cam, static_cast<int>(vp.Size.x), static_cast<int>(vp.Size.y));
+				world[3][0] = SnapToTexel(world[3][0], cam.PixelsPerUnit, frame ? frame->TargetWidth : static_cast<int>(vp.Size.x));
+				world[3][1] = SnapToTexel(world[3][1], cam.PixelsPerUnit, frame ? frame->TargetHeight : static_cast<int>(vp.Size.y));
 			}
 			rt.View = glm::inverse(world);
 			rt.Projection = BuildProjection(cam, aspect, vp);
