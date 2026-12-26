@@ -1,6 +1,7 @@
 #include "VulkanRendererAPI.hpp"
 
 #include "Snowstorm/Render/FrameRingRule.hpp"
+#include "Snowstorm/Render/FrameSlotRing.hpp"
 
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_vulkan.h"
@@ -30,6 +31,7 @@ namespace Snowstorm
 	{
 		constexpr uint32_t s_MaxFramesInFlight = 2;
 		static_assert(VulkanBindlessManager::kFrameSets == s_MaxFramesInFlight);
+		static_assert(FrameSlotRing<int>::kReuseDelay > s_MaxFramesInFlight);
 
 		VkDescriptorPool s_ImGuiPool = VK_NULL_HANDLE;
 	}
