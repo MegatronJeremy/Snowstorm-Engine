@@ -266,7 +266,7 @@ float SampleSunShadow(DirectionalLight light, float3 positionWS, float3 Ng, floa
 		texIndex = ShadowMapIndex;
 		if (CascadeCount != 0u && CascadeAtlasIndex != 0u)
 		{
-			// Cascade selection by the fit camera's view depth; past the last split the sun is unshadowed.
+			// Cascade selection by the fit camera's view depth. Past the last split the sun is unshadowed.
 			const float viewDepth = dot(CascadeViewDepthRow, float4(positionWS, 1.0));
 			uint cascade = 0;
 			[unroll] for (uint c = 0; c < 3; ++c)
