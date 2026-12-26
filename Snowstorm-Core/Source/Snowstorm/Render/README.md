@@ -261,8 +261,6 @@ A directional light that also has a `RotatorComponent` and a `TransformComponent
 
 `Engine/cache/ibl` is capped by `render.ibl.cache.max_mb` (default 256, 0 = unbounded): after each save `IBLCacheIO::EvictToCap` deletes the least recently used `.ssibl` files (mtime, refreshed on every hit) until the total fits, by the pure `PlanIBLCacheEviction` (`IBLCacheTests`, #550). `IBLCacheIO::Load` deletes a file it rejects (bad header, dimension mismatch, truncated, all zero). Not run on a GPU.
 
-`Engine/cache/ibl` is capped by `render.ibl.cache.max_mb` (default 256, 0 = unbounded): after each save `IBLCacheIO::EvictToCap` deletes the least recently used `.ssibl` files (mtime, refreshed on every hit) until the total fits, by the pure `PlanIBLCacheEviction` (`IBLCacheTests`, #550). `IBLCacheIO::Load` deletes a file it rejects (bad header, dimension mismatch, truncated, all zero). Not run on a GPU.
-
 ## Device capability dump
 
 `vulkan.caps` (+ `vulkan.caps.path`) logs and writes what the driver advertises for `VK_KHR_cooperative_matrix` (every M/N/K, type and scope shape), shader float16/int8 and subgroup size control (`VulkanDeviceCaps`). It queries the physical device without enabling any extension, so it describes the adapter, not the engine's choices. `py Scripts/vulkan-caps.py --gpu <name>` runs it per adapter and prints the table. `Scripts/test_vulkan_caps.py` covers the formatting. Unrun on a GPU as of its PR, and no engine path uses cooperative matrix.
