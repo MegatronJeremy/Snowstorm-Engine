@@ -5,6 +5,10 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -60,6 +64,42 @@ namespace Snowstorm
 	{
 		const CookedShaderEntry* e = FindCookedShader(m, source, stage, defines, debug);
 		return e && e->key == key ? e : nullptr;
+	}
+
+	// The manifest spelling of a shader path. Callers name one file relative, mounted ("/Engine/...") or
+	// absolute, so the resolved path under the engine root is used when there is one.
+	[[nodiscard]] inline std::string CookedSourceName(const std::filesystem::path& resolved,
+	                                                  const std::filesystem::path& engineRoot,
+	                                                  const std::string_view requested)
+	{
+		const std::filesystem::path rel = resolved.lexically_normal().lexically_relative(engineRoot.lexically_normal());
+		if (!rel.empty() && *rel.begin() != "..")
+			return rel.generic_string();
+		return std::string(requested.starts_with("/Engine/") ? requested.substr(1) : requested);
+	}
+
+	// The cooked blob answering a request, or empty. `key` is set when the HLSL source exists, so the entry
+	// must match it; nullopt (no source to compile) trusts the request tuple. A blob that is missing or no
+	// longer hashes to its own name is a miss.
+	[[nodiscard]] inline std::filesystem::path FindCookedBlob(const CookedShaderManifest& m,
+	                                                          const std::filesystem::path& storeDir,
+	                                                          const std::string_view source, const std::string_view stage,
+	                                                          const std::vector<std::string>& defines, const bool debug,
+	                                                          const std::optional<uint64_t> key)
+	{
+		const CookedShaderEntry* e = key ? FindCookedShaderByKey(m, source, stage, defines, debug, *key)
+		                                 : FindCookedShader(m, source, stage, defines, debug);
+		if (!e)
+			return {};
+
+		const std::filesystem::path blobPath = storeDir / e->blob;
+		std::ifstream in(blobPath, std::ios::binary);
+		if (!in)
+			return {};
+		const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+		if (ShaderBlobName(bytes.data(), bytes.size()) != e->blob)
+			return {};
+		return blobPath;
 	}
 
 	// Stable order for a deterministic file: source, stage, debug, defines.

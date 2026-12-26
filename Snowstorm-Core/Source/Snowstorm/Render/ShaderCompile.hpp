@@ -1,8 +1,13 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -76,6 +81,73 @@ namespace Snowstorm
 		if (const std::string opt = ShaderOptFlag(optLevel); !debug && !opt.empty())
 			h = ShaderKeyAppend(h, opt);
 		return h;
+	}
+
+	struct ShaderStageRecipe
+	{
+		const wchar_t* profile;
+		const char* flagsTag; // keys the stage profile and flag set, see ComputeShaderKey
+	};
+
+	// stage is "vert", "frag" or "comp"; anything else reads as compute.
+	[[nodiscard]] inline ShaderStageRecipe RecipeFor(const std::string_view stage)
+	{
+		if (stage == "vert")
+			return {L"vs_6_5", "v5_vulkan1.2_dxlayout_Zpr_preservebind_vs65"};
+		if (stage == "frag")
+			return {L"ps_6_5", "v5_vulkan1.2_dxlayout_Zpr_preservebind_ps65"};
+		return {L"cs_6_5", "v5_vulkan1.2_dxlayout_Zpr_preservebind_cs65"};
+	}
+
+	// Text mode, so the runtime and the cook hash the same characters whatever the checkout's line endings.
+	[[nodiscard]] inline std::string ReadShaderText(const std::filesystem::path& p)
+	{
+		std::ifstream in(p, std::ios::in);
+		if (!in.is_open())
+			return {};
+		std::stringstream ss;
+		ss << in.rdbuf();
+		return ss.str();
+	}
+
+	// Hash of every .hlsli in `includeDir`, so editing a shared header (e.g. a cbuffer layout) invalidates
+	// every dependent stage. Hashing them all is a smaller version of a #include dependency parse that
+	// cannot miss an edit. 0 when the directory does not exist.
+	[[nodiscard]] inline uint64_t HashShaderHeaders(const std::filesystem::path& includeDir)
+	{
+		std::error_code ec;
+		std::vector<std::filesystem::path> headers;
+		for (const auto& entry : std::filesystem::directory_iterator(includeDir, ec))
+		{
+			if (entry.is_regular_file() && entry.path().extension() == ".hlsli")
+				headers.push_back(entry.path());
+		}
+		std::sort(headers.begin(), headers.end());
+
+		uint64_t h = 0;
+		for (const auto& header : headers)
+			h = ShaderHeaderAppend(h, header.filename().string(), ReadShaderText(header));
+		return h;
+	}
+
+	// Identity of the compiler in use: a hash of dxc.exe and the dxcompiler.dll beside it (the driver alone
+	// does not change across compiler releases). Empty when there is no dxc.
+	[[nodiscard]] inline std::string ShaderDxcId(const std::filesystem::path& dxcExe)
+	{
+		uint64_t h = 0;
+		for (const std::filesystem::path& file : {dxcExe, dxcExe.parent_path() / "dxcompiler.dll"})
+		{
+			std::ifstream in(file, std::ios::binary);
+			if (!in)
+			{
+				if (file == dxcExe)
+					return {};
+				continue;
+			}
+			const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+			h = ShaderKeyAppend(h, bytes);
+		}
+		return ShaderKeyToHex(h);
 	}
 
 	struct DxcRequest
