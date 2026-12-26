@@ -11,33 +11,28 @@ TEST_CASE("AssetLoadRule finalize budget", "[assets][load]")
 {
 	SECTION("an empty batch finalizes nothing")
 	{
-		CHECK(R::FinalizeCount(0, R::kMaxMeshFinalizePerFrame) == 0);
+		CHECK_FALSE(R::CanFinalizeNext(0, 0, 0, 0.0, 8.0));
 	}
-	SECTION("a batch under the budget finalizes whole")
+	SECTION("entries finalize while time remains, however many")
 	{
-		CHECK(R::FinalizeCount(3, R::kMaxMeshFinalizePerFrame) == 3);
-		CHECK(R::FinalizeCount(R::kMaxTextureFinalizePerFrame, R::kMaxTextureFinalizePerFrame) == R::kMaxTextureFinalizePerFrame);
+		CHECK(R::CanFinalizeNext(3, 25, 3, 7.9, 8.0));
+		CHECK(R::CanFinalizeNext(100, 200, 100, 1.0, 8.0));
 	}
-	SECTION("a batch over the budget is capped, the rest re-queues")
+	SECTION("a spent budget re-queues the rest")
 	{
-		CHECK(R::FinalizeCount(25, R::kMaxMeshFinalizePerFrame) == 6);
-		CHECK(R::FinalizeCount(69, R::kMaxTextureFinalizePerFrame) == 4);
+		CHECK_FALSE(R::CanFinalizeNext(1, 25, 1, 8.0, 8.0));
+		CHECK_FALSE(R::CanFinalizeNext(1, 25, 1, 120.0, 8.0));
 	}
-	SECTION("budgets are pinned")
+	SECTION("the first upload of a frame ignores the budget")
 	{
-		CHECK(R::kMaxMeshFinalizePerFrame == 6);
-		CHECK(R::kMaxTextureFinalizePerFrame == 4);
+		CHECK(R::CanFinalizeNext(0, 25, 0, 50.0, 8.0));
+		CHECK(R::CanFinalizeNext(0, 25, 0, 0.0, 0.0));
+		CHECK(R::CanFinalizeNext(0, 25, 0, 0.0, -1.0));
+		CHECK_FALSE(R::CanFinalizeNext(1, 25, 1, 0.0, 0.0));
 	}
-	SECTION("a batch drains in ceil(n / budget) frames")
+	SECTION("textures get no free upload after a mesh took the frame's budget")
 	{
-		size_t left = 25;
-		int frames = 0;
-		while (left > 0)
-		{
-			left -= R::FinalizeCount(left, R::kMaxMeshFinalizePerFrame);
-			++frames;
-		}
-		CHECK(frames == 5);
+		CHECK_FALSE(R::CanFinalizeNext(0, 25, 1, 9.0, 8.0));
 	}
 }
 

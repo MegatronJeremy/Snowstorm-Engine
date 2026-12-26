@@ -20,6 +20,9 @@ namespace Snowstorm::CVars
 	// Force every asset in the registry through its cook, then exit. See GameLayer.
 	extern CVar<bool> CookAssets;
 
+	// Main-thread time per frame for uploading async-loaded meshes and textures.
+	extern CVar<float> AssetFinalizeBudgetMs;
+
 	// Block-compress cooked textures. See TextureCache.
 	extern CVar<bool> CompressTextures;
 	extern CVar<int> TextureQuality;
@@ -558,6 +561,7 @@ namespace Snowstorm::CVars
 	extern CVar<float> IBLIntensity;
 
 	extern CVar<float> IBLSunQuantumDeg;
+	extern CVar<int> IBLCacheMaxMB;
 
 	// #163: fade the un-occluded env-cube SPECULAR ambient by roughness when RT GI is active (0 = off, 1 =
 	// full). Corrects the RT-GI-on shadow over-fill that the path-traced reference exposed.
@@ -792,6 +796,7 @@ namespace Snowstorm::CVars
 	extern CVar<bool> PathTraceEnvNee;
 	extern CVar<bool> PathTraceEmissiveNee; // #154: emissive-surface NEE + MIS in the path tracer
 	extern CVar<int> PathTraceSampler;
+	extern CVar<bool> PathTraceValidReflection;
 	// True when the reference path tracer should run (render.pathtrace on AND an RT-capable device). Gates the
 	// PT pass AND the skip of the normal scene path (forward/G-buffer/upscale/temporal) so PT owns the frame.
 	[[nodiscard]] bool PathTraceActive();

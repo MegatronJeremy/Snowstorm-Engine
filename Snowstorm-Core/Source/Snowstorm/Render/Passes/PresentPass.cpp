@@ -3,6 +3,7 @@
 #include "Snowstorm/Core/Application.hpp"
 #include "Snowstorm/Core/Base.hpp"
 #include "Snowstorm/Render/CommandContext.hpp"
+#include "Snowstorm/Render/Passes/LoadingBars.hpp"
 #include "Snowstorm/Render/Renderer.hpp"
 #include "Snowstorm/Render/Shader.hpp"
 #include "Snowstorm/Service/ServiceManager.hpp"
@@ -71,6 +72,13 @@ namespace Snowstorm
 	}
 
 	void PresentPass::Draw(CommandContext& ctx, const uint32_t frameIndex,
+	                       const Ref<TextureView>& srcSampleView, const PixelFormat colorFormat)
+	{
+		Blit(ctx, frameIndex, srcSampleView, colorFormat);
+		DrawLoadingBars(ctx, m_LoadingBars);
+	}
+
+	void PresentPass::Blit(CommandContext& ctx, const uint32_t frameIndex,
 	                       const Ref<TextureView>& srcSampleView, const PixelFormat colorFormat)
 	{
 		if (!srcSampleView)

@@ -136,6 +136,7 @@ namespace Snowstorm
 		}
 
 		renderer.NewFrame(); // reset the per-frame instance cursor before any pass appends to it
+		UpdateLoadingBars();
 
 		const uint32_t frameIndex = Renderer::GetCurrentFrameIndex();
 		const Ref<CommandContext> ctx = Renderer::GetGraphicsCommandContext();
@@ -954,7 +955,7 @@ namespace Snowstorm
 					                                    {
 						                                    if (o.Type == MaterialOverrideType::Texture && o.Name == "AlbedoTexture" && o.Texture.Value() != 0)
 						                                    {
-							                                    if (const Ref<TextureView> view = assets.GetTextureView(o.Texture))
+							                                    if (const Ref<TextureView> view = assets.GetTextureViewAsync(o.Texture))
 							                                    {
 								                                    albedoIndex = view->GetGlobalBindlessIndex();
 							                                    }
@@ -1035,6 +1036,22 @@ namespace Snowstorm
 		// quality capture count, frames rendered without the pass under test (#537).
 		return SingletonView<AssetManagerSingleton>().PendingLoadCount() > 0 ||
 		       Application::Get().GetServiceManager().GetService<ShaderLibrary>().PendingCompileCount() > 0;
+	}
+
+	void RenderSystem::UpdateLoadingBars()
+	{
+		// Only after BeginFrame: the layout must match the swapchain image acquired for this frame.
+		const Ref<RenderTarget> swapchain = Renderer::GetSwapchainTarget();
+		if (!swapchain || Renderer::IsImGuiBackendInitialized())
+		{
+			return;
+		}
+		const auto& assets = SingletonView<AssetManagerSingleton>();
+		const auto& shaders = Application::Get().GetServiceManager().GetService<ShaderLibrary>();
+		m_PresentPass.SetLoadingBars(LayoutLoadingBars(
+		    MakeLoadingStatus(shaders.PendingCompileCount(), shaders.PendingCompileTotal(),
+		                      assets.PendingLoadCount(), assets.PendingLoadTotal()),
+		    swapchain->GetWidth(), swapchain->GetHeight()));
 	}
 
 	void RenderSystem::DeclareAccess(SystemAccess& a) const
