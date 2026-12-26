@@ -31,6 +31,8 @@ It is not production-ready. It shows artifacts under camera motion where two lig
 
 ## Cost: the ranking depends on the GPU
 
+The stochastic row was measured with rays that stopped at the first hit. That path now traces to the closest hit, for the penumbra guide.
+
 Source: committed baselines `Scripts/perf-baseline/<adapter>/{rt-off,shadows,shadows-stoch}.json`, commit `b253f91`, 2026-09-08. Sponza at 1920x1080, five lights enabled, 300 frames per run, median of 5, difference of `totalGpuMs` over `rt-off`.
 
 | Producer | RX 9070 XT | RTX 5070 |

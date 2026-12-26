@@ -285,13 +285,14 @@ float TraceShadow(uint2 px, uint frame, uint dimBase, float3 positionWS, float3 
 	ray.TMin = 0.0;
 	ray.TMax = tMax;
 
-	// ACCEPT_FIRST_HIT: a shadow ray only needs "is anything in the way". Opaque geometry auto-commits; masked
+	// Closest hit (no ACCEPT_FIRST_HIT): visibility alone would not need it, but outHitT sizes the denoiser's
+	// penumbra kernel from the nearest occluder. Opaque geometry auto-commits; masked
 	// (glTF MASK / FORCE_NON_OPAQUE) instances surface as candidates and are ALPHA-TESTED so a cutout texel
 	// (foliage leaf gap, chain link) lets the ray through instead of casting a solid shadow. Previously this used
 	// RAY_FLAG_CULL_NON_OPAQUE + a single Proceed(), which discarded ALL cutout geometry -> foliage/thin cutout
 	// objects cast no shadow at all (the accuracy bug). Now matches the inline path / AO / GI.
 	const uint64_t tableAddr = GeoTableAddress();
-	RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> q;
+	RayQuery<RAY_FLAG_NONE> q;
 	q.TraceRayInline(SceneTLAS, RAY_FLAG_NONE, 0xFF, ray);
 	while (q.Proceed())
 	{
@@ -303,7 +304,7 @@ float TraceShadow(uint2 px, uint frame, uint dimBase, float3 positionWS, float3 
 	}
 	if (q.CommittedStatus() == COMMITTED_TRIANGLE_HIT)
 	{
-		outHitT = q.CommittedRayT(); // nearest occluder distance -> penumbra size guide
+		outHitT = q.CommittedRayT(); // penumbra size guide
 		return 0.0;                  // shadowed
 	}
 	outHitT = -1.0; // no occluder
