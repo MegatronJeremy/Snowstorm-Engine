@@ -262,6 +262,9 @@ TEST_CASE("Fused pair selection takes the first eligible mid-network pair", "[ne
 	// The last layer is never fused, so a two-layer stack has no pair.
 	CHECK_FALSE(SelectFusedPair({layer(3, 16), layer(16, 3)}));
 	CHECK_FALSE(SelectFusedPair({}));
+	// The trainer's default shape (hidden 32, depth 4), temporal and spatial.
+	CHECK_FALSE(SelectFusedPair({layer(8, 32), layer(32, 32), layer(32, 32), layer(32, 3)}));
+	CHECK_FALSE(SelectFusedPair({layer(3, 32), layer(32, 32), layer(32, 32), layer(32, 3)}));
 	// Too wide, unsupported kernel, or mismatched widths.
 	CHECK_FALSE(SelectFusedPair({layer(8, 32), layer(32, 16), layer(16, 3)}));
 	CHECK_FALSE(SelectFusedPair({layer(8, 16), layer(16, 32), layer(32, 3)}));

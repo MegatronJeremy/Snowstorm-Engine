@@ -6,6 +6,7 @@
 #include "Snowstorm/Render/Texture.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -79,6 +80,8 @@ namespace Snowstorm
 	private:
 		void EnsurePipelines();
 		void EnsureModel();
+		// The pair to fuse this frame, if neural.fuse.pair asks for one and the model has one.
+		std::optional<size_t> EligiblePair();
 		void EnsureSizedResources(uint32_t w, uint32_t h);
 
 		// Compute pipelines: input bilinear-upsample, the optional temporal history-warp, the generic per-layer
@@ -96,6 +99,7 @@ namespace Snowstorm
 		bool m_Temporal = false;
 		bool m_FuseTail = false;
 		bool m_FusePair = false;
+		bool m_PairWarned = false; // once per loaded model
 
 		// The network + its GPU weight buffer (weights..bias per layer, contiguous) + per-layer float offsets.
 		Neural::NeuralModel m_Model;

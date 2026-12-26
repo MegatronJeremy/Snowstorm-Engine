@@ -16,6 +16,8 @@ When `render.scale` is below 1 the scene renders at that fraction of the viewpor
 | Warp (temporal only) | `NeuralWarpHistory.comp.hlsl` | Reproject the previous full-res output by the velocity buffer into channels 3..5. Write the motion vector into 6..7 |
 | Conv, once per layer | `NeuralConv.comp.hlsl` | 3x3 "same" convolution with bias and optional ReLU, ping-ponging two feature maps |
 | Residual add | `NeuralResidualAdd.comp.hlsl` | `output = bilinear + convStack(features)` into an RGBA16F storage texture, which tonemap then reads |
+| Fused tail (`neural.fuse`) | `NeuralConvAdd.comp.hlsl` | The last conv layer and the residual add in one dispatch, when that layer has 3 output channels |
+| Fused pair (`neural.fuse.pair`) | `NeuralConvPair.comp.hlsl` | Two consecutive mid-network layers in one dispatch, the intermediate held in groupshared memory |
 
 Two variants share the kernels:
 
@@ -33,6 +35,8 @@ The PyTorch mirror is `ResidualRefiner` in `Tools/neural/model.py`. Its defaults
 | `render.scale` | 1.0 | Internal render fraction, clamped to [0.25, 1.0]. The upscaler is active only below 1 |
 | `render.upscaler` | 0 | 0 bilinear, 1 neural spatial, 2 neural temporal |
 | `neural.weights` | empty | Path to a trained `.ssnn`. Empty is the identity refiner. Reloaded lazily when it changes |
+| `neural.fuse` | off | Fuse the last conv layer with the residual add |
+| `neural.fuse.pair` | off | Fuse one mid-network pair of at most 16 channels. No effect (one warning) on a model without one, which includes the trainer's 32-wide default |
 | `neural.dump_identity` | empty | One-shot: write the identity refiner to this path and exit (parity reference) |
 | `render.compare` | off | Split screen, upscaled on the left and full-res ground truth on the right |
 | `dataset.export`, `dataset.jitter`, `dataset.export.warmup`, `render.gt.ssaa` | off, off, 60, 1 | Training-data capture: low-res colour, motion vectors and full-res ground truth tuples |
@@ -41,7 +45,7 @@ The PyTorch mirror is `ResidualRefiner` in `Tools/neural/model.py`. Its defaults
 
 ## Cost
 
-On GPUs with `shaderFloat16` and 16-bit storage the conv shader uses a tiled path: an 8x8 group caches one input channel's halo tile in groupshared memory and accumulates a block of output channels in registers, with fp16 weights (`9fd7b53` tiling, `9035e05` fp16, 2026-08-02). Without fp16 it keeps the naive per-pixel loop, because the register array spilled and ran 2x slower than naive there. The comment in `NeuralConv.comp.hlsl` records the measurement: Debug (`-Od`) shaders, temporal upscaler at `render.scale` 0.5, 48-channel model, `NeuralUpscale` GPU time **195 ms naive, 84 ms tiled with fp16, 392 ms for the spilling tiled fp32 variant**. The GPU is not named there, and these are unoptimised-shader times, so they are not a performance claim for a shipping build. **No optimised-build cost on a named GPU is committed**, and the pass is not in the perf baselines. Fusing consecutive layers into one dispatch (#101, PR #276) and cooperative-matrix convolution (#137, blocked on a compiler upgrade) are open.
+On GPUs with `shaderFloat16` and 16-bit storage the conv shader uses a tiled path: an 8x8 group caches one input channel's halo tile in groupshared memory and accumulates a block of output channels in registers, with fp16 weights (`9fd7b53` tiling, `9035e05` fp16, 2026-08-02). Without fp16 it keeps the naive per-pixel loop, because the register array spilled and ran 2x slower than naive there. The comment in `NeuralConv.comp.hlsl` records the measurement: Debug (`-Od`) shaders, temporal upscaler at `render.scale` 0.5, 48-channel model, `NeuralUpscale` GPU time **195 ms naive, 84 ms tiled with fp16, 392 ms for the spilling tiled fp32 variant**. The GPU is not named there, and these are unoptimised-shader times, so they are not a performance claim for a shipping build. **No optimised-build cost on a named GPU is committed**, and the pass is not in the perf baselines. Two dispatch fusions exist, both off by default (#101): `neural.fuse` (tail) and `neural.fuse.pair` (one mid-network pair, models of at most 16 channels, so not the trainer's default). Neither has a GPU timing or a GPU output comparison. Cooperative-matrix convolution (#137, blocked on a compiler upgrade) is open.
 
 ## What is measured against bilinear
 

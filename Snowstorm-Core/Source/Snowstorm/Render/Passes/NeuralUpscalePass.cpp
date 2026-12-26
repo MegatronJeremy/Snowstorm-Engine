@@ -97,6 +97,23 @@ namespace Snowstorm
 		m_FusePair = fuse;
 	}
 
+	std::optional<size_t> NeuralUpscalePass::EligiblePair()
+	{
+		if (!m_FusePair || !m_ConvPairPipeline)
+		{
+			return std::nullopt;
+		}
+		const std::optional<size_t> pair = Neural::SelectFusedPair(m_Model.Layers);
+		if (!pair && !m_PairWarned)
+		{
+			m_PairWarned = true;
+			SS_CORE_WARN("[Neural] neural.fuse.pair is on but the model has no eligible layer pair (at most {} channels, "
+			             "1x1 or 3x3 kernels, last layer excluded); running unfused",
+			             Neural::kMaxFusedPairChannels);
+		}
+		return pair;
+	}
+
 	void NeuralUpscalePass::EnsurePipelines()
 	{
 		if (m_ConvPipeline)
@@ -155,6 +172,7 @@ namespace Snowstorm
 			return;
 		}
 		m_ModelDirty = false;
+		m_PairWarned = false;
 
 		// The active feature-input width: temporal (8) runs the warp stage and feeds an 8-ch first layer; spatial
 		// (3) is the #47 path. The identity fallback is built at this width; a trained model must match it.
@@ -387,7 +405,7 @@ namespace Snowstorm
 		// The fused tail replaces the last conv and the residual add; it needs the 3-channel residual.
 		const bool fuseTail = m_FuseTail && m_ConvAddPipeline && !m_Model.Layers.empty() && m_Model.Layers.back().OutChannels == 3;
 		const size_t convCount = fuseTail ? m_Model.Layers.size() - 1 : m_Model.Layers.size();
-		const std::optional<size_t> pair = (m_FusePair && m_ConvPairPipeline) ? Neural::SelectFusedPair(m_Model.Layers) : std::nullopt;
+		const std::optional<size_t> pair = EligiblePair();
 		for (size_t i = 0; i < convCount; ++i)
 		{
 			const Neural::ConvLayer& l = m_Model.Layers[i];
