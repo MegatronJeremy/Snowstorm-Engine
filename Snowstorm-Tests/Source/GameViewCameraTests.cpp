@@ -8,6 +8,7 @@
 #include "Snowstorm/Components/VisibilityComponents.hpp"
 #include "Snowstorm/Render/GameViewCamera.hpp"
 #include "Snowstorm/Render/SceneBounds.hpp"
+#include "Snowstorm/Systems/PrimaryCameraSystem.hpp"
 #include "Snowstorm/World/Entity.hpp"
 #include "Snowstorm/World/World.hpp"
 
@@ -20,7 +21,10 @@ namespace
 		Entity editor = world.CreateEntity("Editor Camera");
 		editor.AddComponent<DoNotSerializeComponent>();
 		editor.AddComponent<CameraComponent>().Primary = false;
-		editor.AddComponent<CameraTargetComponent>().TargetViewportEntity = viewport.Handle();
+		auto& target = editor.AddComponent<CameraTargetComponent>();
+		target.TargetViewportUUID = viewport.GetComponent<IDComponent>().Id;
+		target.TargetViewportEntity = viewport.Handle();
+		editor.AddComponent<CameraVisibilityComponent>().Mask = Visibility::Scene;
 		return editor;
 	}
 
@@ -30,28 +34,12 @@ namespace
 		camera.AddComponent<CameraComponent>().Primary = primary;
 		return camera;
 	}
-}
 
-TEST_CASE("SelectGameViewCamera takes the one authored Primary camera", "[gameview]")
-{
-	World world;
-	const auto& reg = world.GetRegistry();
-	CHECK(SelectGameViewCamera(reg).Problem == GameViewProblem::NoPrimaryCamera);
-
-	Entity editor = world.CreateEntity("Editor Camera");
-	editor.AddComponent<DoNotSerializeComponent>();
-	editor.AddComponent<CameraComponent>().Primary = true;
-	AddCamera(world, "Secondary", false);
-	CHECK(SelectGameViewCamera(reg).Problem == GameViewProblem::NoPrimaryCamera);
-	CHECK((SelectGameViewCamera(reg).Camera == entt::null));
-
-	const Entity game = AddCamera(world, "Game", true);
-	CHECK(SelectGameViewCamera(reg).Problem == GameViewProblem::None);
-	CHECK(SelectGameViewCamera(reg).Camera == game.Handle());
-
-	AddCamera(world, "Second Game", true);
-	CHECK(SelectGameViewCamera(reg).Problem == GameViewProblem::SeveralPrimaryCameras);
-	CHECK((SelectGameViewCamera(reg).Camera == entt::null));
+	void SetPrimary(World& world, const Entity camera, const bool primary)
+	{
+		world.GetRegistry().patch<CameraComponent>(camera.Handle(), [primary](CameraComponent& c)
+		                                           { c.Primary = primary; });
+	}
 }
 
 TEST_CASE("GameViewBinding lends the viewport to the Primary camera and takes it back", "[gameview]")
@@ -67,36 +55,70 @@ TEST_CASE("GameViewBinding lends the viewport to the Primary camera and takes it
 	CHECK(ResolveViewportCamera(reg, viewport.Handle()) == editor.Handle());
 	CHECK_FALSE(reg.any_of<CameraTargetComponent>(game.Handle()));
 
-	CHECK(binding.Update(reg, viewport.Handle(), true) == GameViewProblem::None);
+	CHECK(binding.Update(reg, viewport.Handle(), true));
 	CHECK(ResolveViewportCamera(reg, viewport.Handle()) == game.Handle());
 	CHECK(reg.Read<CameraTargetComponent>(game.Handle()).TargetViewportUUID ==
 	      reg.Read<IDComponent>(viewport.Handle()).Id);
 	CHECK(reg.Read<CameraVisibilityComponent>(game.Handle()).Mask == Visibility::Game);
 	CHECK(reg.all_of<TransformComponent>(game.Handle()));
 
-	binding.Update(reg, viewport.Handle(), false);
+	CHECK_FALSE(binding.Update(reg, viewport.Handle(), false));
 	CHECK(ResolveViewportCamera(reg, viewport.Handle()) == editor.Handle());
 	CHECK(reg.Read<CameraTargetComponent>(game.Handle()).TargetViewportUUID.Value() == 0);
+	CHECK(reg.Read<CameraTargetComponent>(editor.Handle()).TargetViewportUUID ==
+	      reg.Read<IDComponent>(viewport.Handle()).Id);
+	CHECK(reg.Read<CameraVisibilityComponent>(editor.Handle()).Mask == Visibility::Scene);
 }
 
-TEST_CASE("GameViewBinding keeps the editor camera without exactly one Primary camera", "[gameview]")
+TEST_CASE("GameViewBinding keeps the editor camera without a Primary camera", "[gameview]")
 {
 	World world;
 	auto& reg = world.GetRegistry();
 	const Entity viewport = world.CreateEntity("Viewport");
 	const Entity editor = AddEditorCamera(world, viewport);
+	AddCamera(world, "Secondary", false);
 	GameViewBinding binding;
 
-	CHECK(binding.Update(reg, viewport.Handle(), true) == GameViewProblem::NoPrimaryCamera);
+	CHECK_FALSE(binding.Update(reg, viewport.Handle(), true));
 	CHECK(ResolveViewportCamera(reg, viewport.Handle()) == editor.Handle());
 
-	const Entity first = AddCamera(world, "First", true);
+	const Entity game = AddCamera(world, "Game", true);
+	CHECK(binding.Update(reg, viewport.Handle(), true));
+	CHECK(ResolveViewportCamera(reg, viewport.Handle()) == game.Handle());
+
+	SetPrimary(world, game, false);
+	CHECK_FALSE(binding.Update(reg, viewport.Handle(), true));
+	CHECK(ResolveViewportCamera(reg, viewport.Handle()) == editor.Handle());
+}
+
+TEST_CASE("GameViewBinding cuts to a newly Primary camera without showing the editor camera", "[gameview]")
+{
+	World world;
+	auto& reg = world.GetRegistry();
+	const Entity viewport = world.CreateEntity("Viewport");
+	const Entity editor = AddEditorCamera(world, viewport);
+	const Entity a = AddCamera(world, "A", true);
+	const Entity b = AddCamera(world, "B", false);
+	PrimaryCameraSystem primary(&world);
+	GameViewBinding binding;
 	binding.Update(reg, viewport.Handle(), true);
-	CHECK(ResolveViewportCamera(reg, viewport.Handle()) == first.Handle());
+	reg.ClearTrackedComponents();
 
-	AddCamera(world, "Second", true);
-	CHECK(binding.Update(reg, viewport.Handle(), true) == GameViewProblem::SeveralPrimaryCameras);
-	CHECK(ResolveViewportCamera(reg, viewport.Handle()) == editor.Handle());
+	// A script marks B Primary and leaves A for PrimaryCameraSystem to demote.
+	SetPrimary(world, b, true);
+	binding.Update(reg, viewport.Handle(), true);
+	CHECK(ResolveViewportCamera(reg, viewport.Handle()) != editor.Handle());
+	primary.Execute(Timestep{0.016f});
+	CHECK(ResolveViewportCamera(reg, viewport.Handle()) != editor.Handle());
+	binding.Update(reg, viewport.Handle(), true);
+	CHECK(ResolveViewportCamera(reg, viewport.Handle()) == b.Handle());
+
+	// A script swaps the flags itself, during Logic.
+	SetPrimary(world, b, false);
+	SetPrimary(world, a, true);
+	CHECK(ResolveViewportCamera(reg, viewport.Handle()) == b.Handle());
+	binding.Update(reg, viewport.Handle(), true);
+	CHECK(ResolveViewportCamera(reg, viewport.Handle()) == a.Handle());
 }
 
 TEST_CASE("GameViewBinding survives its camera being destroyed", "[gameview]")
@@ -111,6 +133,6 @@ TEST_CASE("GameViewBinding survives its camera being destroyed", "[gameview]")
 
 	world.ClearSceneEntities();
 	CHECK_FALSE(reg.valid(game.Handle()));
-	binding.Update(reg, viewport.Handle(), false);
-	CHECK(reg.valid(editor.Handle()));
+	CHECK_FALSE(binding.Update(reg, viewport.Handle(), false));
+	CHECK(ResolveViewportCamera(reg, viewport.Handle()) == editor.Handle());
 }

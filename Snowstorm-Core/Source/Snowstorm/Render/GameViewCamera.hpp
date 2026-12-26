@@ -1,45 +1,39 @@
 #pragma once
 
+#include "Snowstorm/Utility/UUID.hpp"
 #include "Snowstorm/World/World.hpp"
 
 #include <entt/entt.hpp>
 
 namespace Snowstorm
 {
-	enum class GameViewProblem : uint8_t
-	{
-		None,
-		NoPrimaryCamera,
-		SeveralPrimaryCameras
-	};
-
-	struct GameViewSelection
-	{
-		entt::entity Camera = entt::null;
-		GameViewProblem Problem = GameViewProblem::None;
-	};
-
-	// The camera the game is seen through: the scene's one authored Primary camera. Never the editor's
-	// (DoNotSerializeComponent), and never a guess when there are none or several.
-	[[nodiscard]] GameViewSelection SelectGameViewCamera(const TrackedRegistry& reg);
-
-	// Points the game's camera at a viewport while the game view is wanted, and hands the viewport back after.
-	// It only rewrites CameraTargetComponent and CameraVisibilityComponent, so ResolveViewportCamera stays the
-	// one answer for render, gizmos and the fly controller: a Primary camera targeting the viewport wins.
+	// Points the scene's Primary camera (FindScenePrimaryCamera) at a viewport while the game view is wanted, and
+	// hands the viewport back after. It only rewrites CameraTargetComponent and CameraVisibilityComponent, so
+	// ResolveViewportCamera stays the one answer for render, gizmos and the fly controller.
 	class GameViewBinding
 	{
 	public:
-		// Call once per frame. Logs a warning when the reason for keeping the editor camera changes.
-		GameViewProblem Update(TrackedRegistry& reg, entt::entity viewport, bool wantGameView);
+		// Call once per frame. True while a game camera holds the viewport.
+		bool Update(TrackedRegistry& reg, entt::entity viewport, bool wantGameView);
 
 	private:
+		struct CameraTarget
+		{
+			entt::entity Camera = entt::null;
+			UUID ViewportUUID{0};
+			entt::entity Viewport = entt::null;
+			uint32_t Mask = 0;
+		};
+
+		// Applies the target and returns the one it replaced.
+		static CameraTarget Retarget(TrackedRegistry& reg, const CameraTarget& target);
+		static void Restore(TrackedRegistry& reg, CameraTarget& saved);
+
 		void Bind(TrackedRegistry& reg, entt::entity camera, entt::entity viewport);
 		void Release(TrackedRegistry& reg);
 
-		entt::entity m_Camera = entt::null;
-		UUID m_PreviousViewportUUID{0};
-		entt::entity m_PreviousViewport = entt::null;
-		uint32_t m_PreviousMask = 0;
-		GameViewProblem m_Problem = GameViewProblem::None;
+		CameraTarget m_Game;   // what the bound camera pointed at before
+		CameraTarget m_Editor; // the editor camera's target, parked so it cannot show through a camera cut
+		bool m_WarnedNoCamera = false;
 	};
 }
