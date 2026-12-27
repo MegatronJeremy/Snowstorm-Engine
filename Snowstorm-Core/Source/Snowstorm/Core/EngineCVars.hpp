@@ -235,6 +235,7 @@ namespace Snowstorm::CVars
 	// -fspv-debug even here (dxc 1.9 crash on -fspv-debug + inline ray query).
 	extern CVar<bool> ShadersDebug;
 	extern CVar<int> ShadersOpt;
+	extern CVar<bool> ShadersCookedStrict;
 	extern CVar<bool> Fp16;
 	// Compute workgroup side (square tile) per pass family; see Render/WorkgroupSize.hpp. Startup-only.
 	extern CVar<int> WgAo;
@@ -488,6 +489,8 @@ namespace Snowstorm::CVars
 	extern CVar<bool> ShadowCascadeShade;
 	extern CVar<int> ShadowCascadeCount;
 	extern CVar<float> ShadowCascadeLambda;
+	extern CVar<float> ShadowCascadeBlend;
+	extern CVar<float> ShadowCascadeFade;
 
 	// Soft shadows: 3x3 PCF for the raster shadow map; cone-sampled penumbra for RT shadows. Off = hard.
 	extern CVar<bool> ShadowSoft;
@@ -760,6 +763,23 @@ namespace Snowstorm::CVars
 	// True when RT GI should run (render.gi.mode == 2 AND the device supports RT). Drives FrameCB.RTGIEnabled +
 	// the shader branch + the TLAS build gate + the geometry-table build. False on a non-RT GPU.
 	[[nodiscard]] bool GIRTActive();
+
+	// DDGI probe volume (Majercik et al. 2019, RTXGI): a scene-wide grid of probes, each holding irradiance and
+	// hit-distance moments in octahedral atlas tiles, traced and blended every frame. `spacing` is the probe
+	// distance in metres (grown until the grid fits `max_probes`), `rays` per probe per frame, `hysteresis` the
+	// weight kept from the previous frame.
+	extern CVar<bool> DDGI;
+	extern CVar<float> DDGISpacing;
+	extern CVar<int> DDGIMaxProbes;
+	extern CVar<int> DDGIRays;
+	extern CVar<float> DDGIHysteresis;
+
+	// render.ddgi on an RT-capable device.
+	[[nodiscard]] bool DDGIActive();
+
+	// RT GI shades each hit's indirect light from the DDGI volume instead of render.gi.bounce_ambient times the
+	// un-occluded sky cube. Needs render.ddgi.
+	extern CVar<bool> GIUseDDGI;
 
 	// True when EITHER GI technique is live (SSGI or RT). The gate the shared tail (GI temporal + à-trous +
 	// bilateral upsample + forward consumption + the G-buffer prepass) uses, so both converge on the same

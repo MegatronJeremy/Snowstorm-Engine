@@ -272,3 +272,74 @@ TEST_CASE("cascade cull: a box without computed bounds is kept", "[cascade]")
 {
 	REQUIRE(CascadeMath::CastsIntoCascade(DownwardCascade(), {glm::vec3(0.0f), glm::vec3(0.0f)}));
 }
+
+TEST_CASE("cascade blend: no band and no fade leaves hard selection", "[cascade]")
+{
+	const auto inv = glm::inverse(CameraViewProj({0, 5, 0}));
+	const CascadeMath::CascadeFit fit = CascadeMath::ComputeFit(inv, kNear, 100.0f, kSun, 4, 0.7f, 1024, 25.0f);
+	const CascadeMath::ShadingBlock b = CascadeMath::MakeShading(fit);
+	for (float d = kNear; d < 110.0f; d += 0.25f)
+	{
+		const CascadeMath::SampleWeights w = CascadeMath::ComputeSampleWeights(b, d);
+		REQUIRE(w.Cascade == CascadeMath::SelectCascade(b.Splits, b.Count, d));
+		REQUIRE(w.Blend == 0.0f);
+		REQUIRE(w.Fade == 0.0f);
+	}
+}
+
+TEST_CASE("cascade blend: the weight ramps to the next cascade across each boundary", "[cascade]")
+{
+	const auto inv = glm::inverse(CameraViewProj({0, 5, 0}));
+	const CascadeMath::CascadeFit fit =
+	    CascadeMath::ComputeFit(inv, kNear, 100.0f, kSun, 3, 0.7f, 1024, 25.0f, 0.2f);
+	const CascadeMath::ShadingBlock b = CascadeMath::MakeShading(fit);
+	float sliceNear = kNear;
+	for (uint32_t i = 0; i + 1 < fit.Count; ++i)
+	{
+		const float start = b.BlendStart[static_cast<int>(i)];
+		const float split = fit.Splits[i];
+		REQUIRE(start == Approx(split - 0.2f * (split - sliceNear)));
+		REQUIRE(CascadeMath::ComputeSampleWeights(b, start).Blend == 0.0f);
+		const auto mid = CascadeMath::ComputeSampleWeights(b, 0.5f * (start + split));
+		REQUIRE(mid.Cascade == i);
+		REQUIRE(mid.Blend == Approx(0.5f));
+		const auto end = CascadeMath::ComputeSampleWeights(b, split - 1e-3f);
+		REQUIRE(end.Blend == Approx(1.0f).margin(0.01f));
+		const auto after = CascadeMath::ComputeSampleWeights(b, split);
+		REQUIRE(after.Cascade == i + 1);
+		REQUIRE(after.Blend == 0.0f);
+		sliceNear = split;
+	}
+	// The last cascade has nothing to blend into.
+	REQUIRE(CascadeMath::ComputeSampleWeights(b, 99.9f).Blend == 0.0f);
+}
+
+TEST_CASE("cascade blend: the next cascade's map covers the whole band", "[cascade]")
+{
+	const auto inv = glm::inverse(CameraViewProj({0, 5, 0}));
+	const CascadeMath::CascadeFit fit =
+	    CascadeMath::ComputeFit(inv, kNear, 100.0f, kSun, 4, 0.7f, 1024, 25.0f, 0.3f);
+	for (uint32_t i = 0; i + 1 < fit.Count; ++i)
+	{
+		for (const glm::vec3& p :
+		     CascadeMath::SliceCorners(inv, kNear, 100.0f, fit.BlendStart[i], fit.Splits[i]))
+		{
+			const glm::vec4 clip = fit.ViewProj[i + 1] * glm::vec4(p, 1.0f);
+			REQUIRE(std::abs(clip.x) <= 1.001f);
+			REQUIRE(std::abs(clip.y) <= 1.001f);
+		}
+	}
+}
+
+TEST_CASE("cascade fade: ramps from unchanged to unshadowed at the last split", "[cascade]")
+{
+	const auto inv = glm::inverse(CameraViewProj({0, 5, 0}));
+	const CascadeMath::CascadeFit fit = CascadeMath::ComputeFit(inv, kNear, 100.0f, kSun, 4, 0.7f, 1024, 25.0f);
+	const CascadeMath::ShadingBlock b = CascadeMath::MakeShading(fit, 0.1f);
+	const float start = 100.0f - 0.1f * (100.0f - kNear);
+	REQUIRE(b.FadeStart == Approx(start));
+	REQUIRE(CascadeMath::ComputeSampleWeights(b, start - 1.0f).Fade == 0.0f);
+	REQUIRE(CascadeMath::ComputeSampleWeights(b, 0.5f * (start + 100.0f)).Fade == Approx(0.5f));
+	REQUIRE(CascadeMath::ComputeSampleWeights(b, 99.999f).Fade == Approx(1.0f).margin(0.01f));
+	REQUIRE(CascadeMath::ComputeSampleWeights(b, 100.0f).Cascade == fit.Count);
+}

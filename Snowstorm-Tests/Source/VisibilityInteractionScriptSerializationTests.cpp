@@ -63,6 +63,21 @@ TEST_CASE("VisibilityComponent and CameraVisibilityComponent reflect exactly Mas
 	CHECK(PropertyNames<CameraVisibilityComponent>() == std::vector<std::string>{"Mask"});
 }
 
+TEST_CASE("A renderable is visible in the editor and the game by default", "[visibility]")
+{
+	CHECK(VisibilityComponent{}.Mask == (Visibility::Scene | Visibility::Game));
+}
+
+TEST_CASE("A saved Scene-only visibility mask stays Scene-only", "[serialize][visibility]")
+{
+	World world;
+	const Entity e =
+	    SceneSerializer::DeserializeEntity(world, EntityJson(R"({"Snowstorm::VisibilityComponent": {"Mask": 1}})"));
+	REQUIRE(e);
+	REQUIRE(e.HasComponent<VisibilityComponent>());
+	CHECK(e.GetComponent<VisibilityComponent>().Mask == Visibility::Scene);
+}
+
 TEST_CASE("Visibility masks round-trip non-default values", "[serialize][visibility]")
 {
 	World world;

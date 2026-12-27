@@ -125,6 +125,17 @@ TEST_CASE("ImageRectOf is the upscaled image for a reference camera, else the vi
 	CHECK(rect.Size.x == 960.0f);
 	CHECK(rect.Size.y == 540.0f);
 
+	// An odd remainder puts the extra row on top: 161 letterbox rows are 81 above and 80 below.
+	rect = ImageRectOf(cam, {1000.0f, 701.0f});
+	CHECK(rect.Offset.y == 81.0f);
+	CHECK(rect.Size.y == 540.0f);
+
+	// Cropped, 79 rows too many: 39 are cut above and 40 below.
+	rect = ImageRectOf(cam, {301.0f, 101.0f});
+	CHECK(rect.Offset.x == -10.0f);
+	CHECK(rect.Offset.y == -39.0f);
+	CHECK(rect.Size.y == 180.0f);
+
 	cam.RenderPath = CameraComponent::RenderPathType::Scene3D;
 	CHECK(ImageRectOf(cam, {1000.0f, 700.0f}).Size.x == 1000.0f);
 }

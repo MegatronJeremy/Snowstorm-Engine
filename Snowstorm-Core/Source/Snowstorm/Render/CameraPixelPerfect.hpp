@@ -41,7 +41,10 @@ namespace Snowstorm
 		{
 			return {{0.0f, 0.0f}, viewportSize};
 		}
-		return {{static_cast<float>(frame->OffsetX), static_cast<float>(frame->OffsetY)},
+		// The frame counts rows from the displayed bottom (present targets are stored bottom row first), and
+		// this rect from the top. The two differ by a pixel when the remainder is odd.
+		const int top = static_cast<int>(viewportSize.y) - frame->TargetHeight * frame->Scale - frame->OffsetY;
+		return {{static_cast<float>(frame->OffsetX), static_cast<float>(top)},
 		        {static_cast<float>(frame->TargetWidth * frame->Scale),
 		         static_cast<float>(frame->TargetHeight * frame->Scale)}};
 	}
