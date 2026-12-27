@@ -18,6 +18,7 @@
 #include "Snowstorm/World/World.hpp"
 
 #include "Platform/Vulkan/VulkanBindlessManager.hpp"
+#include "Platform/Vulkan/VulkanBuffer.hpp"
 #include "Platform/Vulkan/VulkanTlas.hpp"
 
 namespace Snowstorm
@@ -26,8 +27,8 @@ namespace Snowstorm
 	{
 		// Writes `bytes` into a ring buffer that no frame in flight reads and returns its device address. A read by
 		// address is invisible to validation: rewriting a buffer in place under one was a VK_ERROR_DEVICE_LOST.
-		// DEVICE-LOCAL: the shaders read it on the hot path and it is written only on a rebuild, so SetData takes
-		// the staging upload.
+		// DEVICE-LOCAL: the shaders read it on the hot path and it is written only on a rebuild. The copy is
+		// recorded at the head of the frame that reads it.
 		uint64_t UploadToRing(FrameSlotRing<Ref<Buffer>>& ring, const uint64_t frame, const void* data, const size_t bytes,
 		                      const char* debugName)
 		{
@@ -36,7 +37,7 @@ namespace Snowstorm
 			{
 				buffer = Buffer::Create(bytes, BufferUsage::Storage, nullptr, false, debugName);
 			}
-			buffer->SetData(data, bytes, 0);
+			std::static_pointer_cast<VulkanBuffer>(buffer)->SetDataAtFrameStart(data, bytes);
 			return buffer->GetGPUAddress();
 		}
 	}
@@ -288,8 +289,8 @@ namespace Snowstorm
 		m_TLAS->Build(instances);
 		m_BuiltOnce = true;
 
-		// Point the bindless TLAS slot at the freshly built AS so ray-query shaders trace this scene. This phase runs
-		// before BeginFrame, so the frame about to be recorded already sees it.
+		// Point the bindless TLAS slot at the new AS. This phase runs before BeginFrame, which writes the descriptor
+		// and records the build and the table copies, so the frame about to be recorded already sees them.
 		const auto vkTlas = std::static_pointer_cast<VulkanTlas>(m_TLAS);
 		VulkanBindlessManager::Get().SetAccelerationStructure(vkTlas->GetHandle());
 
