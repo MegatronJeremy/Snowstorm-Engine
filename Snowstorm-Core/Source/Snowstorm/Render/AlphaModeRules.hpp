@@ -12,7 +12,7 @@ namespace Snowstorm
 		return mode == AlphaMode::Blend;
 	}
 
-	// The GPU layouts carry only the mask flag, so Blend is opaque to every shader consumer.
+	// The material and RT GPU layouts carry only the mask flag, so Blend reads as opaque there.
 	[[nodiscard]] constexpr bool AlphaModeSetsMaskFlag(const AlphaMode mode)
 	{
 		return mode == AlphaMode::Mask;
