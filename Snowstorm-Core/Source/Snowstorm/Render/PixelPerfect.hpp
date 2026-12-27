@@ -46,8 +46,8 @@ namespace Snowstorm
 		int Scale = 1;
 		int TargetWidth = 0;
 		int TargetHeight = 0;
-		// Top-left of the upscaled image in viewport pixels. Negative when the viewport is smaller than the
-		// reference, which crops the image centred.
+		// First column and row of the upscaled image in the present target, whose row 0 is displayed at the
+		// bottom. Negative when the viewport is smaller than the reference, which crops the image centred.
 		int OffsetX = 0;
 		int OffsetY = 0;
 	};
