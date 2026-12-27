@@ -136,6 +136,7 @@ namespace Snowstorm
 				rtc.AODenoiser.HistoryValid = false; // #130
 				rtc.GIReservoir.HistoryValid = false;
 			}
+			m_DDGIPass.Invalidate();
 		}
 
 		const auto viewportView = View<const ViewportComponent, const RenderTargetComponent>();
@@ -232,6 +233,9 @@ namespace Snowstorm
 		{
 			SetupIBL(fc, env);
 			m_ShadowRenderer.RenderShadows(fc);
+			// After the IBL bake, whose sky cube is the probes' miss radiance. Refit while the scene is still
+			// streaming in, since its bounds grow.
+			m_DDGIPass.AddPasses(fc, *m_World, streaming);
 		}
 		else
 		{
@@ -616,11 +620,21 @@ namespace Snowstorm
 		// the real tonemapped scene). Keyed off debugView. Applied to the primary path only (compare mode
 		// keeps its GT side normal). DebugMode 1 = motion vectors (velocity), 2 = world normal (G-buffer).
 		// Half-res buffers (6, 2, 7, 8, 9) are point-fetched: DebugScale is their width over the present width.
-		const auto halfResScale = [&vpRT](const Ref<Texture>& target)
-		{ return static_cast<float>(target->GetDesc().Width) / static_cast<float>(vpRT.GBufferNormalTarget->GetDesc().Width); };
 		const uint64_t frameCounter = fc.Renderer.GetFrameCounter();
 		RendererService::TonemapParams primaryTonemap{};
 		Ref<TextureView> debugSource;
+		const auto showHalfRes = [&](const bool active, const uint32_t mode, const Ref<Texture>& target, const Ref<TextureView>& raw,
+		                             const Ref<TextureView>& shown)
+		{
+			// The G-buffer target is only guaranteed to exist when its pass is needed.
+			if (active && gbufferNeeded && target && raw)
+			{
+				primaryTonemap.DebugMode = mode;
+				primaryTonemap.DebugScale = static_cast<float>(target->GetDesc().Width) /
+				                            static_cast<float>(vpRT.GBufferNormalTarget->GetDesc().Width);
+				debugSource = shown;
+			}
+		};
 		if (debugView == 1 && velocityNeeded)
 		{
 			primaryTonemap.DebugMode = 1;
@@ -633,42 +647,44 @@ namespace Snowstorm
 			primaryTonemap.DebugScale = 1.0f; // normals map [-1,1] -> [0,1] in the shader
 			debugSource = vpRT.GBufferNormalTarget->GetDesc().ColorAttachments[0].View;
 		}
-		else if (debugView == 6 && gbufferNeeded && vpRT.GITarget && vpRT.GITargetView)
+		else if (debugView == 6)
 		{
 			// Raw half-res GI irradiance. Only meaningful when the GI pass ran.
-			primaryTonemap.DebugMode = 3;
-			primaryTonemap.DebugScale = halfResScale(vpRT.GITarget);
-			debugSource = vpRT.GITargetView;
+			showHalfRes(true, 3, vpRT.GITarget, vpRT.GITargetView, vpRT.GITargetView);
 		}
-		else if (debugView == 2 && aoActive && gbufferNeeded && vpRT.AOTarget && vpRT.AOTargetView)
+		else if (debugView == 2)
 		{
 			// Raw half-res AO factor (#126). It lives in .r and DebugMode 4 outputs it as grayscale.
-			primaryTonemap.DebugMode = 4;
-			primaryTonemap.DebugScale = halfResScale(vpRT.AOTarget);
-			debugSource = vpRT.AOTargetView;
+			showHalfRes(aoActive, 4, vpRT.AOTarget, vpRT.AOTargetView, vpRT.AOTargetView);
 		}
-		else if (debugView == 7 && giActive && gbufferNeeded && vpRT.GITarget && vpRT.GITargetView)
+		else if (debugView == 7)
 		{
 			// Denoised/accumulated half-res GI (#125), against view 6's raw trace: the A/B that shows what the
 			// denoiser did, mirroring the v.GIView moving pointer. #132: buffers via GIDenoiser.
-			primaryTonemap.DebugMode = 3;
-			primaryTonemap.DebugScale = halfResScale(vpRT.GITarget);
-			debugSource = LiveDenoisedView(vpRT.GITargetView, vpRT.GIDenoiser, CVars::GIDenoiseActive(), CVars::GITemporalActive(), frameCounter);
+			showHalfRes(giActive, 3, vpRT.GITarget, vpRT.GITargetView,
+			            LiveDenoisedView(vpRT.GITargetView, vpRT.GIDenoiser, CVars::GIDenoiseActive(), CVars::GITemporalActive(), frameCounter));
 		}
-		else if (debugView == 8 && shadowActive && gbufferNeeded && vpRT.ShadowTarget && vpRT.ShadowTargetView)
+		else if (debugView == 8)
 		{
 			// Raw half-res stochastic shadow ratio (before temporal+denoise): the noisy 1-ray/pixel estimate, the
 			// A/B against view 9. Grayscale .r (DebugMode 4, like AO).
-			primaryTonemap.DebugMode = 4;
-			primaryTonemap.DebugScale = halfResScale(vpRT.ShadowTarget);
-			debugSource = vpRT.ShadowTargetView;
+			showHalfRes(shadowActive, 4, vpRT.ShadowTarget, vpRT.ShadowTargetView, vpRT.ShadowTargetView);
 		}
-		else if (debugView == 9 && shadowActive && gbufferNeeded && vpRT.ShadowTarget && vpRT.ShadowTargetView)
+		else if (debugView == 9)
 		{
 			// Denoised/accumulated half-res shadow ratio, against view 8's raw estimate, mirroring GI view 7.
-			primaryTonemap.DebugMode = 4;
-			primaryTonemap.DebugScale = halfResScale(vpRT.ShadowTarget);
-			debugSource = LiveDenoisedView(vpRT.ShadowTargetView, vpRT.ShadowDenoiser, CVars::ShadowDenoiseActive(), CVars::ShadowTemporalActive(), frameCounter);
+			showHalfRes(shadowActive, 4, vpRT.ShadowTarget, vpRT.ShadowTargetView,
+			            LiveDenoisedView(vpRT.ShadowTargetView, vpRT.ShadowDenoiser, CVars::ShadowDenoiseActive(), CVars::ShadowTemporalActive(), frameCounter));
+		}
+		else if (debugView == 10 && m_DDGIPass.Ready())
+		{
+			// The DDGI irradiance atlas, scaled to fit the viewport (DebugMode 3's point-fetch readout).
+			debugSource = m_DDGIPass.IrradianceView();
+			const Ref<Texture>& atlas = debugSource->GetTexture();
+			const auto& sceneDesc = vpRT.Target->GetDesc();
+			primaryTonemap.DebugMode = 3;
+			primaryTonemap.DebugScale = std::max(static_cast<float>(atlas->GetWidth()) / static_cast<float>(sceneDesc.Width),
+			                                     static_cast<float>(atlas->GetHeight()) / static_cast<float>(sceneDesc.Height));
 		}
 		Ref<Texture> debugRead;
 		if (debugSource)
