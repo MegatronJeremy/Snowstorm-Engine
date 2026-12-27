@@ -70,9 +70,10 @@ namespace Snowstorm
 	class TextureCacheIO
 	{
 	public:
-		// Engine/cache/texture/<handle>.sstex, or <handle>.sprite.sstex: a texture can be both a sprite and a
-		// material texture, and one path would make each consumer re-cook over the other's blob.
-		static std::filesystem::path GetCachePath(AssetHandle handle, TextureRole role);
+		// Engine/cache/texture/<handle>[.sprite|.linear].sstex. One handle can be cooked two ways at once (sprite
+		// and material, or the sRGB and linear views of an Unknown-role texture), and a shared path would make
+		// each consumer re-cook over the other's blob.
+		static std::filesystem::path GetCachePath(AssetHandle handle, const TextureCookKey& key);
 
 		// Load the cooked pixels if present AND matching sourceWriteTime (else nullopt -> caller re-decodes).
 		static std::optional<CookedTexture> Load(AssetHandle handle, const std::filesystem::path& sourcePath, const TextureCookKey& key);
