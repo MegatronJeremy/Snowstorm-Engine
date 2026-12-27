@@ -467,9 +467,9 @@ Worked example, the **asset pipeline** (the engine's biggest deliberate simplifi
   machine. There IS a cook step now: meshes, textures, shaders and IBL cook to artifacts under
   `Engine/cache`, named by a **content hash** of the source and every cook input (`DerivedDataKey`, the
   Unreal DDC model), driven by `--cook.assets` or *File > Cook Assets*. Two versions of one asset are two
-  entries, never one overwritten file. A `.gltf`'s external
-  `.bin` is not hashed, so editing only the `.bin` still hits the old mesh and two `.gltf` files with identical
-  text share one entry. `SourceHashIndex` (`Engine/cache/source-index.json`, per checkout,
+  entries, never one overwritten file. A mesh's source hash
+  (`MeshSourceHash`) also covers every external `buffers[].uri` of a `.gltf`, so editing only the `.bin`
+  re-cooks it. A `.glb` is hashed as one file, so external buffers it names are not covered. `SourceHashIndex` (`Engine/cache/source-index.json`, per checkout,
   like git's index) maps a source's size and mtime to its hash, so a hit reads only the blob. A changed
   stamp rehashes, and unchanged bytes still hit. What is still missing is the `.meta` sidecar, hot-reload, async streaming, and a
   GUID separate from the path. The honest upgrade path from here: `.meta` sidecars (which is also what
