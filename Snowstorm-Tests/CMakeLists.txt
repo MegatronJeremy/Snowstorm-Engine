@@ -57,5 +57,8 @@ add_custom_command(TARGET Snowstorm-Tests POST_BUILD
     COMMAND_EXPAND_LISTS
 )
 
-# Run the whole suite as one CTest entry (Catch2 returns non-zero on any failure).
-add_test(NAME unit COMMAND Snowstorm-Tests)
+# Run the whole suite as one CTest entry (Catch2 returns non-zero on any failure). The suite takes under a
+# minute, so the timeout turns a hung test into a failure instead of a CI job that runs into its own limit.
+# The durations list each finished test case, which bounds where a hang sits in the printed output.
+add_test(NAME unit COMMAND Snowstorm-Tests --durations yes)
+set_tests_properties(unit PROPERTIES TIMEOUT 600)
