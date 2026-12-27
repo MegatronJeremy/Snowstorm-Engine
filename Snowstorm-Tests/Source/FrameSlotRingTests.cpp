@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <map>
+#include <vector>
 
 using namespace Snowstorm;
 
@@ -83,4 +84,40 @@ TEST_CASE("PerFrameSlotValue: a destroyed value is not written into a late slot"
 
 	value.Publish(8);
 	CHECK(value.Refresh(1) == 8);
+}
+
+TEST_CASE("KeyedWorkQueue: a key holds its latest work and a drain runs it once", "[tlas][ring]")
+{
+	KeyedWorkQueue<int> queue;
+	const int a = 0;
+	const int b = 0;
+	std::vector<int> ran;
+
+	// Three skipped frames of one owner, another owner queued in between.
+	queue.Queue(&a, [&](const int slot)
+	            { ran.push_back(10 + slot); });
+	queue.Queue(&b, [&](const int slot)
+	            { ran.push_back(20 + slot); });
+	queue.Queue(&a, [&](const int slot)
+	            { ran.push_back(30 + slot); });
+	queue.Drain(1);
+	CHECK(ran == std::vector<int>{31, 21});
+
+	CHECK(queue.Empty());
+	queue.Drain(1);
+	CHECK(ran.size() == 2);
+}
+
+TEST_CASE("KeyedWorkQueue: cancelled work never runs", "[tlas][ring]")
+{
+	KeyedWorkQueue<> queue;
+	const int owner = 0;
+	int runs = 0;
+
+	queue.Queue(&owner, [&]
+	            { ++runs; });
+	queue.Cancel(&owner);
+	CHECK(queue.Empty());
+	queue.Drain();
+	CHECK(runs == 0);
 }

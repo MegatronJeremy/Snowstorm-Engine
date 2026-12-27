@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Snowstorm/Render/ShadowAtlasMath.hpp"
+
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -128,9 +130,7 @@ namespace Snowstorm::CascadeMath
 	// UV rect of tile `cascade`: xy offset, zw scale, the layout SampleShadowFactor takes for the spot atlas.
 	inline glm::vec4 AtlasUvRect(uint32_t cascade)
 	{
-		constexpr float s = 1.0f / static_cast<float>(kCascadeAtlasCols);
-		return {static_cast<float>(cascade % kCascadeAtlasCols) * s, static_cast<float>(cascade / kCascadeAtlasCols) * s,
-		        s, s};
+		return ShadowAtlasTileUv(cascade, kCascadeAtlasCols);
 	}
 
 	// Bias multiplier of cascade i against cascade 0: a constant NDC bias is a different world bias per cascade,
@@ -144,24 +144,38 @@ namespace Snowstorm::CascadeMath
 	{
 		uint32_t Count = 0;
 		std::array<float, kMaxCascades> Splits{};
+		float Near = 0.0f;
+		// View depth where cascade i starts cross-fading into i + 1. Equal to Splits[i] when it has no band.
+		std::array<float, kMaxCascades> BlendStart{};
 		std::array<float, kMaxCascades> Radius{};
 		std::array<glm::mat4, kMaxCascades> ViewProj{};
 	};
 
 	// Whole per-frame fit: splits, slice corners, sphere and snapped matrix for each cascade.
+	// `blend` is the fraction of each cascade's depth range that cross-fades into the next one.
 	inline CascadeFit ComputeFit(const glm::mat4& invViewProj, float camNear, float camFar, const glm::vec3& lightDir,
-	                             uint32_t count, float lambda, uint32_t tileResolution, float casterPullback)
+	                             uint32_t count, float lambda, uint32_t tileResolution, float casterPullback,
+	                             float blend = 0.0f)
 	{
 		CascadeFit fit;
 		fit.Count = glm::clamp(count, 1u, kMaxCascades);
 		fit.Splits = ComputeSplits(camNear, camFar, fit.Count, lambda);
+		fit.Near = camNear;
+		fit.BlendStart = fit.Splits;
 		float sliceNear = camNear;
+		float cascadeNear = camNear;
 		for (uint32_t i = 0; i < fit.Count; ++i)
 		{
 			const Sphere s = FitSphere(SliceCorners(invViewProj, camNear, camFar, sliceNear, fit.Splits[i]));
 			fit.Radius[i] = s.Radius;
 			fit.ViewProj[i] = CascadeViewProj(s, lightDir, tileResolution, casterPullback);
-			sliceNear = fit.Splits[i];
+			if (i + 1 < fit.Count)
+			{
+				fit.BlendStart[i] -= (fit.Splits[i] - cascadeNear) * glm::clamp(blend, 0.0f, 1.0f);
+			}
+			// The next slice starts at the band, so its map covers every fragment that samples it.
+			sliceNear = fit.BlendStart[i];
+			cascadeNear = fit.Splits[i];
 		}
 		return fit;
 	}
@@ -174,9 +188,12 @@ namespace Snowstorm::CascadeMath
 		std::array<glm::vec4, kMaxCascades> AtlasRect{};
 		glm::vec4 Splits{0.0f};
 		glm::vec4 BiasScale{1.0f};
+		glm::vec4 BlendStart{0.0f};
+		float FadeStart = 0.0f; // view depth where the sun starts fading to unshadowed at the last split
 	};
 
-	inline ShadingBlock MakeShading(const CascadeFit& fit)
+	// `fade` is the fraction of the shadowed depth range, ending at the last split, over which shadows fade out.
+	inline ShadingBlock MakeShading(const CascadeFit& fit, float fade = 0.0f)
 	{
 		ShadingBlock b;
 		b.Count = fit.Count;
@@ -186,8 +203,11 @@ namespace Snowstorm::CascadeMath
 			b.ViewProj[i] = used ? fit.ViewProj[i] : glm::mat4(1.0f);
 			b.AtlasRect[i] = AtlasUvRect(i);
 			b.Splits[static_cast<int>(i)] = fit.Splits[i];
+			b.BlendStart[static_cast<int>(i)] = fit.BlendStart[i];
 			b.BiasScale[static_cast<int>(i)] = used ? BiasScale(fit.Radius[i], fit.Radius[0]) : 1.0f;
 		}
+		const float last = fit.Splits[kMaxCascades - 1];
+		b.FadeStart = last - (last - fit.Near) * glm::clamp(fade, 0.0f, 1.0f);
 		return b;
 	}
 
@@ -203,5 +223,36 @@ namespace Snowstorm::CascadeMath
 			}
 		}
 		return count;
+	}
+
+	// Which cascades a fragment samples and how the results mix:
+	// lerp(lerp(vis[Cascade], vis[Cascade + 1], Blend), 1, Fade). Cascade + 1 is only sampled when Blend > 0.
+	struct SampleWeights
+	{
+		uint32_t Cascade = 0; // == Count past the last split (unshadowed)
+		float Blend = 0.0f;
+		float Fade = 0.0f;
+	};
+
+	// Mirrors the weights in DefaultLit.frag.hlsl SampleSunShadow.
+	inline SampleWeights ComputeSampleWeights(const ShadingBlock& b, float viewDepth)
+	{
+		SampleWeights w;
+		w.Cascade = SelectCascade(b.Splits, b.Count, viewDepth);
+		if (w.Cascade == b.Count)
+		{
+			return w;
+		}
+		const int c = static_cast<int>(w.Cascade);
+		// Strict comparisons: with no band the start equals the split, so neither divides by zero.
+		if (viewDepth > b.BlendStart[c])
+		{
+			w.Blend = (viewDepth - b.BlendStart[c]) / (b.Splits[c] - b.BlendStart[c]);
+		}
+		if (viewDepth > b.FadeStart)
+		{
+			w.Fade = (viewDepth - b.FadeStart) / (b.Splits.w - b.FadeStart);
+		}
+		return w;
 	}
 }

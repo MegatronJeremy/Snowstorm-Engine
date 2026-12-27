@@ -257,12 +257,16 @@ float SampleSunShadow(DirectionalLight light, float3 positionWS, float3 Ng, floa
 	float4x4 viewProj = LightViewProj;
 	float4 atlasRect = float4(0, 0, 1, 1);
 	float biasScale = 1.0;
+	// Sun cascade cross-fade and distance fade. Mirrors CascadeMath::ComputeSampleWeights.
+	uint nextCascade = 0;
+	float blend = 0.0;
+	float fade = 0.0;
 	if (light.ShadowSlot == 0)
 	{
 		texIndex = ShadowMapIndex;
 		if (CascadeCount != 0u && CascadeAtlasIndex != 0u)
 		{
-			// Hard cascade selection by the fit camera's view depth; past the last split the sun is unshadowed.
+			// Cascade selection by the fit camera's view depth. Past the last split the sun is unshadowed.
 			const float viewDepth = dot(CascadeViewDepthRow, float4(positionWS, 1.0));
 			uint cascade = 0;
 			[unroll] for (uint c = 0; c < 3; ++c)
@@ -277,6 +281,15 @@ float SampleSunShadow(DirectionalLight light, float3 positionWS, float3 Ng, floa
 			viewProj = CascadeViewProj[cascade];
 			atlasRect = CascadeAtlasRect[cascade];
 			biasScale = CascadeBiasScale[cascade];
+			if (viewDepth > CascadeBlendStart[cascade])
+			{
+				blend = (viewDepth - CascadeBlendStart[cascade]) / (CascadeSplits[cascade] - CascadeBlendStart[cascade]);
+				nextCascade = cascade + 1;
+			}
+			if (viewDepth > CascadeFadeStart)
+			{
+				fade = (viewDepth - CascadeFadeStart) / (CascadeSplits.w - CascadeFadeStart);
+			}
 		}
 	}
 	else
@@ -293,7 +306,21 @@ float SampleSunShadow(DirectionalLight light, float3 positionWS, float3 Ng, floa
 	{
 		return 1.0;
 	}
-	return SampleShadowFactor(texIndex, viewProj, atlasRect, positionWS, Ng, NdotL, biasScale);
+	// A loop, not a second call, keeps the one inlined PCF copy. The second pass only runs in a blend band.
+	float visibility = 1.0;
+	[loop] for (uint tap = 0; tap < 2; ++tap)
+	{
+		const float v = SampleShadowFactor(texIndex, viewProj, atlasRect, positionWS, Ng, NdotL, biasScale);
+		visibility = tap == 0 ? v : lerp(visibility, v, blend);
+		if (blend <= 0.0)
+		{
+			break;
+		}
+		viewProj = CascadeViewProj[nextCascade];
+		atlasRect = CascadeAtlasRect[nextCascade];
+		biasScale = CascadeBiasScale[nextCascade];
+	}
+	return lerp(visibility, 1.0, fade);
 }
 
 // Spot shadow: RT ray query (when RTShadowEnabled and this spot casts) or the shared raster atlas at the

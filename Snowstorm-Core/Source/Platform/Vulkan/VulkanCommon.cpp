@@ -36,6 +36,39 @@ namespace Snowstorm
 	namespace
 	{
 		DeferredDeletionQueue s_RetireQueue;
+		KeyedWorkQueue<VkCommandBuffer, uint32_t> s_FrameHeadWork;
+	}
+
+	void QueueFrameHeadWork(const void* key, FrameHeadRecord record)
+	{
+		s_FrameHeadWork.Queue(key, std::move(record));
+	}
+
+	void CancelFrameHeadWork(const void* key)
+	{
+		s_FrameHeadWork.Cancel(key);
+	}
+
+	bool HasFrameHeadWork()
+	{
+		return !s_FrameHeadWork.Empty();
+	}
+
+	void RecordFrameHeadWork(const VkCommandBuffer cmd, const uint32_t frameSlot)
+	{
+		s_FrameHeadWork.Drain(cmd, frameSlot);
+
+		VkMemoryBarrier2 barrier{.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+		barrier.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
+		barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
+		// The semaphore that forks async compute carries both on to the compute queue.
+		barrier.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+		barrier.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR;
+
+		VkDependencyInfo dep{.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+		dep.memoryBarrierCount = 1;
+		dep.pMemoryBarriers = &barrier;
+		vkCmdPipelineBarrier2(cmd, &dep);
 	}
 
 	void RetireVulkanObject(std::function<void()> destroy)

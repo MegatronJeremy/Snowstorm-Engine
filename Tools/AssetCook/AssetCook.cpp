@@ -1,20 +1,30 @@
 // CPU-only asset cook front end: needs no device and no active Project.
 //
 //   AssetCook --list --project <file.ssproj> [--scene <path>]...
+//   AssetCook --out <cacheRoot> --project <file.ssproj> [--scene <path>]...
 //
 // --list prints the reference closure of the scenes (default: the project's StartScene). A relative --scene
 // resolves against the project directory, like StartScene.
-// Exit 0: listed. Exit 1: the project or registry did not load, or something is unresolved. Exit 2: usage.
+// --out cooks into <cacheRoot>, laid out like Engine/cache. It cooks shaders only: every engine shader (CVars,
+// not scenes, decide which passes run) and the closure's material shaders, with their permutations.
+// Exit 0: done. Exit 1: the project or registry did not load, something is unresolved, or a compile failed.
+// Exit 2: usage.
 
 #include "Snowstorm/Assets/ReferenceClosure.hpp"
 #include "Snowstorm/Core/Log.hpp"
 #include "Snowstorm/Project/ProjectSerializer.hpp"
+#include "Snowstorm/Render/ShaderCache.hpp"
+#include "Snowstorm/Render/ShaderCookPlan.hpp"
+#include "Snowstorm/Utility/EnginePaths.hpp"
 
+#include <algorithm>
+#include <atomic>
 #include <exception>
 #include <filesystem>
 #include <iostream>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -26,6 +36,7 @@ namespace
 	{
 		bool List = false;
 		fs::path Project;
+		fs::path Out;
 		std::vector<fs::path> Scenes;
 	};
 
@@ -38,6 +49,8 @@ namespace
 			const bool hasValue = i + 1 < argc;
 			if (a == "--list")
 				o.List = true;
+			else if (a == "--out" && hasValue)
+				o.Out = argv[++i];
 			else if (a == "--project" && hasValue)
 				o.Project = argv[++i];
 			else if (a == "--scene" && hasValue)
@@ -48,15 +61,91 @@ namespace
 				return std::nullopt;
 			}
 		}
-		if (!o.List || o.Project.empty())
+		if (o.List != o.Out.empty() || o.Project.empty())
 		{
-			std::cerr << "usage: AssetCook --list --project <file.ssproj> [--scene <path>]...\n";
+			std::cerr << "usage: AssetCook (--list | --out <cacheRoot>) --project <file.ssproj> [--scene <path>]...\n";
 			return std::nullopt;
 		}
 		return o;
 	}
 
-	int ListClosure(const Options& options)
+	// An engine shader has one spelling whether a material names it or the directory scan finds it.
+	fs::path ResolveMaterialShader(const fs::path& assetDir, const std::string& shader)
+	{
+		constexpr std::string_view kEngine = "/Engine/";
+		if (shader.starts_with(kEngine))
+			return GetEngineRoot() / "Engine" / shader.substr(kEngine.size());
+		if (shader.starts_with("Engine/"))
+			return GetEngineRoot() / shader;
+		return ResolveProjectAssetPath(assetDir, shader);
+	}
+
+	int CookShaders(const Project& project, const ReferenceClosure& closure, const fs::path& cacheRoot)
+	{
+		const fs::path shaderDir = GetEngineRoot() / "Engine" / "Shaders";
+		const fs::path tableFile = GetEngineRoot() / "Scripts" / "shader-permutations.txt";
+		const ShaderPermutationTable table = LoadShaderPermutations(tableFile);
+		if (table.empty())
+		{
+			std::cerr << "FAIL: no shader permutations in " << tableFile << "\n";
+			return 1;
+		}
+
+		std::vector<fs::path> sources;
+		for (const auto& entry : fs::directory_iterator(shaderDir))
+			if (entry.is_regular_file() && entry.path().extension() == ".hlsl")
+				sources.push_back(entry.path());
+
+		std::vector<fs::path> materialShaders;
+		for (const std::string& shader : closure.Shaders)
+		{
+			const fs::path file = ResolveMaterialShader(project.GetAssetDirectory(), shader);
+			if (!fs::is_regular_file(file))
+			{
+				std::cerr << "FAIL: material shader not found: " << shader << "\n";
+				return 1;
+			}
+			materialShaders.push_back(file);
+		}
+
+		const std::vector<ShaderCookJob> jobs = PlanShaderCook(sources, shaderDir / "Mesh.vert.hlsl", materialShaders, table);
+		const fs::path cacheDir = cacheRoot / "shaders";
+
+		std::atomic<size_t> next = 0;
+		std::atomic<size_t> failed = 0;
+		const auto work = [&]
+		{
+			for (size_t i = next++; i < jobs.size(); i = next++)
+			{
+				const ShaderCookJob& job = jobs[i];
+				std::string spv;
+				try
+				{
+					// The optimized, non-debug build is what a run asks for by default.
+					if (!CompileStageFileToSpirvCache(cacheDir, job.source.string(), ShaderStageName(job.source), job.defines,
+					                                  false, kShaderOptDefault, spv))
+						++failed;
+				}
+				catch (const std::exception& e) // an escaping exception would terminate the process
+				{
+					SS_CORE_ERROR("{}: {}", job.source.string(), e.what());
+					++failed;
+				}
+			}
+		};
+
+		std::vector<std::thread> workers;
+		for (unsigned i = 1; i < std::max(1u, std::thread::hardware_concurrency()); ++i)
+			workers.emplace_back(work);
+		work();
+		for (std::thread& worker : workers)
+			worker.join();
+
+		std::cout << "shader stages " << jobs.size() - failed << " ok, " << failed << " failed -> " << cacheDir.string() << "\n";
+		return failed == 0 ? 0 : 1;
+	}
+
+	int Run(const Options& options)
 	{
 		Project project;
 		if (!ProjectSerializer::Deserialize(project, options.Project))
@@ -80,8 +169,12 @@ namespace
 			return 1;
 		}
 
-		std::cout << FormatClosureReport(closure, registry);
-		return closure.Unresolved.empty() ? 0 : 1;
+		if (options.List || !closure.Unresolved.empty())
+		{
+			std::cout << FormatClosureReport(closure, registry);
+			return closure.Unresolved.empty() ? 0 : 1;
+		}
+		return CookShaders(project, closure, options.Out);
 	}
 }
 
@@ -95,7 +188,7 @@ int main(const int argc, char** argv)
 
 	try
 	{
-		return ListClosure(*options);
+		return Run(*options);
 	}
 	catch (const std::exception& e) // a registry that is not JSON throws
 	{
