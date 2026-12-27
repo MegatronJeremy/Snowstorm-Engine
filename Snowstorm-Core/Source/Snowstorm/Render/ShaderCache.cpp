@@ -363,15 +363,36 @@ namespace Snowstorm
 		// Read once: the store is written only by the cook tool, before the run.
 		const std::optional<CookedShaderManifest>& GetCookedManifest()
 		{
-			static const std::optional<CookedShaderManifest> s_Manifest = LoadCookedManifest(GetCookedShaderDir());
+			static const std::optional<CookedShaderManifest> s_Manifest = []
+			{
+				CookedManifestFile file = LoadCookedManifest(GetCookedShaderDir());
+				if (file.exists && !file.manifest)
+					SS_CORE_WARN("Ignoring the cooked shader store: {} has no readable version 1 shaders.manifest.json",
+					             GetCookedShaderDir().string());
+				return std::move(file.manifest);
+			}();
 			return s_Manifest;
 		}
 
 		// The key does not cover the compiler, so with sources present a store cooked by another dxc is skipped.
+		// Takes the one manifest of GetCookedManifest, so the answer is computed once. Strict mode raises the
+		// report to an error because it stands in for the per-stage misses.
 		bool CookedByCurrentDxc(const CookedShaderManifest& m)
 		{
-			static const std::string s_DxcId = ShaderDxcId(GetDxcExePath());
-			return s_DxcId.empty() || s_DxcId == m.dxcId;
+			static const bool s_Matches = [&m]
+			{
+				const std::string dxcId = ShaderDxcId(GetDxcExePath());
+				if (dxcId.empty() || dxcId == m.dxcId)
+					return true;
+				const std::string message = "Ignoring the cooked shader store: cooked by dxc " + m.dxcId +
+				                            ", Tools/dxc is " + dxcId + ". Run cook-shaders.py --store";
+				if (CVars::ShadersCookedStrict.Get())
+					SS_CORE_ERROR("{}", message);
+				else
+					SS_CORE_WARN("{}", message);
+				return false;
+			}();
+			return s_Matches;
 		}
 
 		// The .spv for one stage file (a plain single-`main` HLSL file): cooked store (only with `useStore`),
@@ -409,11 +430,11 @@ namespace Snowstorm
 					return {};
 				const auto& manifest = GetCookedManifest();
 				const std::string name = CookedSourceName(srcPath, GetEngineRoot(), sourcePath);
+				if (manifest && key && !CookedByCurrentDxc(*manifest))
+					return {}; // reported once for the whole store, not per stage
 				std::string blob;
-				if (manifest && (!key || CookedByCurrentDxc(*manifest)))
-				{
+				if (manifest)
 					blob = FindCookedBlob(*manifest, GetCookedShaderDir(), name, stage, defines, debug, key).string();
-				}
 				if (blob.empty() && CVars::ShadersCookedStrict.Get() && IsCookedStoreRequest(name, defines, debug))
 					SS_CORE_ERROR("Uncooked shader permutation: {} [{}]", sourcePath, JoinDefines(defines));
 				return blob;
