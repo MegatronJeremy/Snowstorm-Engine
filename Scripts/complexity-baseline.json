@@ -25,7 +25,7 @@
     "Snowstorm-Core/Source/Snowstorm/Systems/RenderSystem.cpp::AddForwardPass": 32,
     "Snowstorm-Core/Source/Snowstorm/Systems/RenderSystem.cpp::Execute": 60,
     "Snowstorm-Core/Source/Snowstorm/Systems/RenderSystem.cpp::RenderViewport": 43,
-    "Snowstorm-Core/Source/Snowstorm/Systems/TlasBuildSystem.cpp::Execute": 45,
+    "Snowstorm-Core/Source/Snowstorm/Systems/TlasBuildSystem.cpp::Execute": 39,
     "Snowstorm-Editor/Source/EditorLayer.cpp::InitializeActiveWorld": 30,
     "Snowstorm-Editor/Source/Panels/MaterialInspectorPanel.cpp::DrawMaterialInspector": 50,
     "Snowstorm-Editor/Source/Panels/SceneHierarchyPanel.cpp::DrawComponents": 39,
