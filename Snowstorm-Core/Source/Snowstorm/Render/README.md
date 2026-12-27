@@ -204,14 +204,14 @@ execute, with a push-constant base instance per viewport.
 
 **Sprite textures cook as `TextureRole::Sprite`** (#339, Unity's Sprite texture type, Unreal's Paper2D texture
 settings): `GetSpriteTextureViewAsync` requests the role rather than deriving it, and `PlanTextureCook` gives it one exact
-sRGB level, never block-compressed, so the compress setting never re-cooks a sprite. The blob is `<handle>.sprite.sstex`
-and the view sits in its own cache, so a texture used by a sprite and a material keeps both cooks and both GPU images.
+sRGB level, never block-compressed, so the compress setting never re-cooks a sprite. The role is part of the blob's
+content key and the view sits in its own cache, so a texture used by a sprite and a material keeps both cooks and both GPU images.
 With one level, a sprite drawn much smaller than its texture aliases. Mips and compression per asset wait for `.meta`.
 `cook.assets` walks the registry, which cannot know scene usage, so sprite variants cook on first use.
 
-A texture whose material slots disagree is `TextureRole::Unknown`, so its sRGB and linear views cook different mip chains:
-the linear one is `<handle>.linear.sstex`. Each `TextureCacheIO::Save` writes a temp file private to its process and thread
-before renaming, since both cooks can run at once.
+A texture whose material slots disagree is `TextureRole::Unknown`, so its sRGB and linear views cook different mip chains.
+`MipSpace` is part of the cook key, so they get separate blobs, and `WriteFileAtomic` gives each write its own temp file since
+both cooks can run at once.
 
 The editor's Scene view takes the scene's Primary camera's render path and background on open (#341). A Canvas2D scene also
 opens the **2D Scene view** (Unity's Scene-view 2D toggle, Godot's 2D editor): `CameraControllerRuntimeComponent::View2D` on the
