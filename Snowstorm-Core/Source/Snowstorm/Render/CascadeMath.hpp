@@ -110,26 +110,13 @@ namespace Snowstorm::CascadeMath
 	}
 
 	// Whether a world-space box can put depth into the cascade whose light-space volume is `cascade`
-	// (Frustum::FromViewProjection of its ViewProj). The near plane, which faces the sun, is not tested: a caster
-	// between the sun and the slice lies beyond it and still shadows the slice. A box with no extent stands for
-	// bounds that were never computed, so it is always kept.
+	// (Frustum::FromViewProjection of its ViewProj). The near plane is tested because depth clamp is off, so
+	// geometry past it is clipped. CascadeViewProj's casterPullback is what admits casters toward the sun.
+	// Enabling depth clamp for the shadow pipelines would require exempting Frustum::Near here. A box with no
+	// extent stands for bounds that were never computed, so it is always kept.
 	inline bool CastsIntoCascade(const Frustum& cascade, const AABB& box)
 	{
-		if (box.Min == box.Max)
-		{
-			return true;
-		}
-		const auto& planes = cascade.GetPlanes();
-		for (size_t i = 0; i < planes.size(); ++i)
-		{
-			const Plane& p = planes[i];
-			const glm::vec3 farthest = glm::mix(box.Min, box.Max, glm::greaterThanEqual(p.Normal, glm::vec3(0.0f)));
-			if (i != Frustum::Near && p.Distance(farthest) < 0.0f)
-			{
-				return false;
-			}
-		}
-		return true;
+		return box.Min == box.Max || cascade.IntersectsAABB(box);
 	}
 
 	// World-space size of one shadow texel for a sphere-fit map of `radius`.

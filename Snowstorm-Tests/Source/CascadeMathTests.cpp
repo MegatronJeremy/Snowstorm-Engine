@@ -254,13 +254,11 @@ TEST_CASE("cascade cull: a box outside sideways is dropped", "[cascade]")
 	}
 }
 
-TEST_CASE("cascade cull: a box toward the light is kept past the near plane", "[cascade]")
+TEST_CASE("cascade cull: a box toward the light is kept only within the pullback", "[cascade]")
 {
 	const Frustum f = DownwardCascade();
-	const AABB high = UnitBoxAt(glm::vec3(0.0f, 500.0f, 0.0f));
-	REQUIRE_FALSE(f.IntersectsAABB(high));
-	REQUIRE(CascadeMath::CastsIntoCascade(f, high));
-	REQUIRE_FALSE(CascadeMath::CastsIntoCascade(f, UnitBoxAt(glm::vec3(13.0f, 500.0f, 0.0f))));
+	REQUIRE(CascadeMath::CastsIntoCascade(f, UnitBoxAt(glm::vec3(0.0f, 13.0f, 0.0f))));
+	REQUIRE_FALSE(CascadeMath::CastsIntoCascade(f, UnitBoxAt(glm::vec3(0.0f, 500.0f, 0.0f))));
 }
 
 TEST_CASE("cascade cull: a box beyond the far side is dropped", "[cascade]")
