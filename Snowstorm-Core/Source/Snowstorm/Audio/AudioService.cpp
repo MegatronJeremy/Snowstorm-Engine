@@ -132,10 +132,16 @@ namespace Snowstorm
 		// so they cost nothing here either way, and an async one would hold a slot in miniaudio's job queue
 		// until the decode ends. The queue has 1024 slots, and filling it fails the call and then hangs
 		// DestroyInstance.
+		//
+		// MA_SOUND_FLAG_UNKNOWN_LENGTH is not about the length: it makes miniaudio keep the decoded data in
+		// pages, which report "busy" until samples exist. With a known length it preallocates the whole clip
+		// as silence, and a voice played early runs its cursor through it, losing the start of the clip.
+		// Shared voices need it too, since they read the same data while it is still decoding.
 		const std::string pathStr = path.string();
 		const bool shared = std::ranges::any_of(m_Impl->Sounds, [&pathStr](const auto& voice)
 		                                        { return voice.second.File == pathStr; });
-		const ma_uint32 flags = MA_SOUND_FLAG_DECODE | (shared ? 0u : static_cast<ma_uint32>(MA_SOUND_FLAG_ASYNC));
+		const ma_uint32 flags = MA_SOUND_FLAG_DECODE | MA_SOUND_FLAG_UNKNOWN_LENGTH |
+		                        (shared ? 0u : static_cast<ma_uint32>(MA_SOUND_FLAG_ASYNC));
 		if (const ma_result result = ma_sound_init_from_file(&m_Impl->Engine, pathStr.c_str(), flags,
 		                                                     nullptr, nullptr, sound.get());
 		    result != MA_SUCCESS)

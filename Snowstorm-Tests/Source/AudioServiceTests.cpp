@@ -9,7 +9,9 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <optional>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -20,12 +22,12 @@ namespace
 	constexpr uint32_t kRate = 48000; // the offline device rate, so nothing is resampled
 	constexpr uint32_t kBlock = 480;
 
-	// Mono S16 WAV holding a quiet first half and a loud second half, so the first audible block says
+	// S16 WAV holding a quiet first half and a loud second half, so the first audible block says
 	// whether playback began at the start of the clip.
 	class TempWav
 	{
 	public:
-		TempWav(const char* name, const uint32_t frames)
+		TempWav(const char* name, const uint32_t frames, const uint16_t channels = 1, const uint32_t rate = kRate)
 		    : m_Path(std::filesystem::temp_directory_path() / name)
 		{
 			std::ofstream file(m_Path, std::ios::binary);
@@ -35,20 +37,20 @@ namespace
 			{ file.write(reinterpret_cast<const char*>(&v), 2); };
 
 			file.write("RIFF", 4);
-			u32(36 + frames * 2);
+			u32(36 + frames * channels * 2);
 			file.write("WAVEfmt ", 8);
 			u32(16);
 			u16(1); // PCM
-			u16(1); // mono
-			u32(kRate);
-			u32(kRate * 2);
-			u16(2);
+			u16(channels);
+			u32(rate);
+			u32(rate * channels * 2);
+			u16(channels * 2);
 			u16(16);
 			file.write("data", 4);
-			u32(frames * 2);
-			for (uint32_t i = 0; i < frames; ++i)
+			u32(frames * channels * 2);
+			for (uint32_t i = 0; i < frames * channels; ++i)
 			{
-				u16(static_cast<uint16_t>(i < frames / 2 ? 3277 : 16384)); // 0.1 and 0.5 of full scale
+				u16(static_cast<uint16_t>(i < frames * channels / 2 ? 3277 : 16384)); // 0.1 and 0.5 of full scale
 			}
 		}
 
@@ -132,6 +134,45 @@ TEST_CASE("A voice played before its clip is decoded starts from the beginning",
 	REQUIRE(peak.has_value());
 	CHECK(*peak < 0.3f);
 	CHECK(audio.IsPlaying(id));
+}
+
+TEST_CASE("A short clip played behind a queue of decodes is heard whole", "[audio][service]")
+{
+	// The queue keeps the job thread away from the short clip while the mixer is already running. Its clips
+	// are resampled and downmixed, so each second of them takes a while to decode.
+	std::vector<std::unique_ptr<TempWav>> queued;
+	for (int i = 0; i < 32; ++i)
+	{
+		const std::string name = "ss_audio_queued" + std::to_string(i) + ".wav";
+		queued.push_back(std::make_unique<TempWav>(name.c_str(), 44100 * 2, 8, 44100));
+	}
+	constexpr uint32_t kShortFrames = kRate / 5;
+	const TempWav wav("ss_audio_short.wav", kShortFrames);
+	AudioService audio(AudioService::Output::Offline);
+	for (const std::unique_ptr<TempWav>& clip : queued)
+	{
+		REQUIRE(audio.CreateInstance(clip->Path()) != AudioService::NullInstance);
+	}
+	const AudioService::InstanceId id = CreateFlat(audio, wav.Path());
+	audio.Play(id);
+
+	// Rendered without sleeping: a mixer that runs past samples not yet decoded has to be faster than the
+	// decode for this to notice, and a 1 ms sleep can last 15 ms on Windows.
+	std::array<float, kBlock * 2> frames{};
+	uint32_t audible = 0;
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+	while (audio.IsPlaying(id) && std::chrono::steady_clock::now() < deadline)
+	{
+		audio.RenderOffline(frames.data(), kBlock);
+		for (uint32_t i = 0; i < kBlock; ++i)
+		{
+			audible += std::abs(frames[i * 2]) > 0.05f ? 1u : 0u;
+		}
+		std::this_thread::yield();
+	}
+
+	CHECK_FALSE(audio.IsPlaying(id));
+	CHECK(audible >= kShortFrames - 2); // the resampler holds back a frame
 }
 
 TEST_CASE("A looping voice set up before the decode finishes keeps playing past the end", "[audio][service]")
