@@ -385,6 +385,14 @@ namespace Snowstorm
 			vkCmdResetQueryPool(ctx->GetVulkanCommandBuffer(), pool, 0, 2);
 			vkCmdWriteTimestamp(ctx->GetVulkanCommandBuffer(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, pool, 0);
 		}
+
+		// Ahead of every pass, including the first async-compute fork.
+		if (HasFrameHeadWork())
+		{
+			ctx->BeginGpuScope("SceneRTUpdate");
+			RecordFrameHeadWork(ctx->GetVulkanCommandBuffer(), m_CurrentFrameIndex);
+			ctx->EndGpuScope();
+		}
 		return true;
 	}
 
