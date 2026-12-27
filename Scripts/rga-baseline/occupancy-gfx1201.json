@@ -21,6 +21,46 @@
       "isa_size": 1692.0,
       "permutations": 2
     },
+    "DDGIBlendDistance.comp": {
+      "vgprs": 16.0,
+      "sgprs": 32.0,
+      "lds": 0.0,
+      "scratch": 0.0,
+      "vgpr_spills": 0.0,
+      "sgpr_spills": 0.0,
+      "isa_size": 1368.0,
+      "permutations": 2
+    },
+    "DDGIBlendIrradiance.comp": {
+      "vgprs": 20.0,
+      "sgprs": 31.0,
+      "lds": 0.0,
+      "scratch": 0.0,
+      "vgpr_spills": 0.0,
+      "sgpr_spills": 0.0,
+      "isa_size": 1336.0,
+      "permutations": 2
+    },
+    "DDGIBorder.comp": {
+      "vgprs": 8.0,
+      "sgprs": 18.0,
+      "lds": 0.0,
+      "scratch": 0.0,
+      "vgpr_spills": 0.0,
+      "sgpr_spills": 0.0,
+      "isa_size": 656.0,
+      "permutations": 2
+    },
+    "DDGITrace.comp": {
+      "vgprs": 72.0,
+      "sgprs": 58.0,
+      "lds": 2048.0,
+      "scratch": 0.0,
+      "vgpr_spills": 0.0,
+      "sgpr_spills": 0.0,
+      "isa_size": 16916.0,
+      "permutations": 2
+    },
     "DefaultLit.frag[inlineshadow]": {
       "vgprs": 135.0,
       "sgprs": 86.0,
@@ -28,7 +68,7 @@
       "scratch": 0.0,
       "vgpr_spills": 0.0,
       "sgpr_spills": 0.0,
-      "isa_size": 32448.0,
+      "isa_size": 32904.0,
       "permutations": 2
     },
     "DefaultLit.frag[noinlineshadow]": {
@@ -38,7 +78,7 @@
       "scratch": 0.0,
       "vgpr_spills": 0.0,
       "sgpr_spills": 0.0,
-      "isa_size": 12704.0,
+      "isa_size": 13144.0,
       "permutations": 2
     },
     "DepthNormal.frag": {
@@ -89,6 +129,16 @@
       "vgpr_spills": 0.0,
       "sgpr_spills": 0.0,
       "isa_size": 1060.0,
+      "permutations": 2
+    },
+    "GI.comp[ddgi]": {
+      "vgprs": 101.0,
+      "sgprs": 58.0,
+      "lds": 4096.0,
+      "scratch": 0.0,
+      "vgpr_spills": 0.0,
+      "sgpr_spills": 0.0,
+      "isa_size": 24516.0,
       "permutations": 2
     },
     "GI.comp[norestir]": {
@@ -308,7 +358,7 @@
       "scratch": 0.0,
       "vgpr_spills": 0.0,
       "sgpr_spills": 0.0,
-      "isa_size": 34384.0,
+      "isa_size": 39220.0,
       "permutations": 2
     },
     "Pick.comp": {
@@ -319,6 +369,16 @@
       "vgpr_spills": 0.0,
       "sgpr_spills": 0.0,
       "isa_size": 1288.0,
+      "permutations": 2
+    },
+    "PixelUpscale.frag": {
+      "vgprs": 9.0,
+      "sgprs": 18.0,
+      "lds": 0.0,
+      "scratch": 0.0,
+      "vgpr_spills": 0.0,
+      "sgpr_spills": 0.0,
+      "isa_size": 468.0,
       "permutations": 2
     },
     "Present.frag": {

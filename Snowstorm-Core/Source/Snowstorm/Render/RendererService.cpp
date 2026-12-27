@@ -178,10 +178,12 @@ namespace Snowstorm
 			glm::vec4 CascadeViewDepthRow{0.0f};
 			uint32_t CascadeCount = 0;
 			uint32_t CascadeAtlasIndex = 0;
+			float CascadeFadeStart = 0.0f;
 			uint32_t _CascadePad0 = 0;
-			uint32_t _CascadePad1 = 0;
+			glm::vec4 CascadeBlendStart{0.0f};
 		};
 		static_assert(offsetof(FrameCB, CascadeViewProj) % 16 == 0 && offsetof(FrameCB, CascadeCount) % 16 == 0 &&
+		              offsetof(FrameCB, CascadeBlendStart) % 16 == 0 &&
 		              sizeof(FrameCB) % 16 == 0);
 	}
 
@@ -528,7 +530,8 @@ namespace Snowstorm
 		// Sun cascades (#58): only when the atlas was rendered this frame and shading from it is asked for.
 		if (CVars::ShadowCascadeShade.Get() && m_CascadeAtlasIndex != 0 && m_SunCascadeFit.Valid)
 		{
-			const CascadeMath::ShadingBlock b = CascadeMath::MakeShading(m_SunCascadeFit.Fit);
+			const CascadeMath::ShadingBlock b = CascadeMath::MakeShading(m_SunCascadeFit.Fit,
+			                                                             CVars::ShadowCascadeFade.Get());
 			for (uint32_t i = 0; i < CascadeMath::kMaxCascades; ++i)
 			{
 				frame.CascadeViewProj[i] = b.ViewProj[i];
@@ -539,6 +542,8 @@ namespace Snowstorm
 			frame.CascadeViewDepthRow = m_SunCascadeFit.ViewDepthRow;
 			frame.CascadeCount = b.Count;
 			frame.CascadeAtlasIndex = m_CascadeAtlasIndex;
+			frame.CascadeBlendStart = b.BlendStart;
+			frame.CascadeFadeStart = b.FadeStart;
 		}
 
 		const Ref<Buffer>& frameUBO = m_FrameUniformBuffers[perFrameFrameSets[frameIndex].get()];

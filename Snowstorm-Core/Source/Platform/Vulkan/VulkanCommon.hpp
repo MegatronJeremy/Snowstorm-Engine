@@ -1,11 +1,13 @@
 ﻿#pragma once
 
+#include <cstdint>
 #include <functional>
 #include <string>
 
 #include "DeferredDeletionQueue.hpp"
 #include "VulkanContext.hpp"
 
+#include "Snowstorm/Render/FrameSlotRing.hpp"
 #include "Snowstorm/Render/Pipeline.hpp"
 #include "Snowstorm/Render/Sampler.hpp"
 #include "Snowstorm/Render/Texture.hpp"
@@ -25,12 +27,24 @@ namespace Snowstorm
 
 	// Runs `destroy` once every in-flight frame that could reference the resource has completed (immediately
 	// when the renderer is not running). Use in destructors of GPU objects instead of vkDeviceWaitIdle.
-	// Textures and their views retire through it too. Drains that remain on purpose: renderer/bindless shutdown, swapchain recreate (old images are
-	// re-wrapped as textures), and VulkanTlas::Build (the bindless TLAS binding is not UPDATE_AFTER_BIND).
+	// Textures and their views retire through it too. Drains that remain on purpose: renderer/bindless shutdown and swapchain
+	// recreate (old images are re-wrapped as textures). ImmediateSubmit's fence also waits for all earlier work on the
+	// graphics queue, so work that recurs while frames are in flight goes through QueueFrameHeadWork instead. BLAS
+	// and micromap builds, texture uploads and SetData on a device-local buffer are one-off and stay immediate.
 	void RetireVulkanObject(std::function<void()> destroy);
 	void AdvanceVulkanRetireQueue();
 	void FlushVulkanRetireQueue();
 	void EnableVulkanRetireQueue(uint32_t framesInFlight);
+
+	// Transfer and acceleration-structure build commands recorded at the head of the next frame's graphics command
+	// buffer, ahead of every pass. `record` runs after that frame slot's fence wait, so per-slot memory is free to
+	// rewrite inside it. One entry per `key` (see KeyedWorkQueue). The owner of `key` cancels in its destructor.
+	using FrameHeadRecord = std::function<void(VkCommandBuffer cmd, uint32_t frameSlot)>;
+	void QueueFrameHeadWork(const void* key, FrameHeadRecord record);
+	void CancelFrameHeadWork(const void* key);
+	[[nodiscard]] bool HasFrameHeadWork();
+	// Records the queued work, then one barrier that makes it visible to compute and fragment shaders.
+	void RecordFrameHeadWork(VkCommandBuffer cmd, uint32_t frameSlot);
 
 	// Shared graphics command pool
 	// Used for transient command buffers (uploads, short GPU jobs)
