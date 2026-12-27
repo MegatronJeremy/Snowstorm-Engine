@@ -7,9 +7,9 @@
 namespace Snowstorm
 {
 	// Vulkan top-level acceleration structure (#118). Owns a VkAccelerationStructureKHR plus the buffers that
-	// back it: the AS storage, the VkAccelerationStructureInstanceKHR array (host-visible, rewritten each
-	// build), and a scratch buffer. Rebuilds fully on each Build() — cheap at this scene scale. The AS handle
-	// is written into the bindless set (binding 2) so ray-query shaders trace it.
+	// back it: the AS storage, and per frame slot the VkAccelerationStructureInstanceKHR array (host-visible)
+	// and a scratch buffer. Rebuilds fully on each Build() — cheap at this scene scale. The AS handle is written
+	// into the bindless set (binding 2) so ray-query shaders trace it.
 	class VulkanTlas final : public TLAS
 	{
 	public:
@@ -23,7 +23,25 @@ namespace Snowstorm
 		[[nodiscard]] VkAccelerationStructureKHR GetHandle() const { return m_AccelStruct; }
 
 	private:
+		struct GpuBuffer
+		{
+			VkBuffer Buffer = VK_NULL_HANDLE;
+			VmaAllocation Allocation = nullptr;
+			VkDeviceSize Capacity = 0;
+		};
+
+		// What one frame slot's recorded build reads and writes.
+		struct SlotBuffers
+		{
+			GpuBuffer Instances;
+			GpuBuffer Scratch;
+		};
+
 		void RetireAccelStruct();
+		void RecordBuild(VkCommandBuffer cmd, uint32_t frameSlot);
+		static void EnsureBuffer(GpuBuffer& buffer, VkDeviceSize needed, VkBufferUsageFlags usage, bool hostVisible,
+		                         VkDeviceSize alignment, const char* debugName);
+		static void RetireBuffer(GpuBuffer& buffer);
 
 		std::string m_DebugName;
 
@@ -32,13 +50,13 @@ namespace Snowstorm
 		VkBuffer m_AsBuffer = VK_NULL_HANDLE; // AS storage
 		VmaAllocation m_AsAllocation = nullptr;
 
-		VkBuffer m_InstanceBuffer = VK_NULL_HANDLE; // host-visible instance array
-		VmaAllocation m_InstanceAllocation = nullptr;
-		VkDeviceSize m_InstanceCapacity = 0; // bytes currently allocated for the instance array
+		std::vector<SlotBuffers> m_Slots; // indexed by frame slot, grown on first use
 
-		VkBuffer m_ScratchBuffer = VK_NULL_HANDLE; // build scratch
-		VmaAllocation m_ScratchAllocation = nullptr;
-		VkDeviceSize m_ScratchCapacity = 0;
+		// The queued build, filled by Build and consumed by RecordBuild.
+		std::vector<VkAccelerationStructureInstanceKHR> m_Instances;
+		VkBuildAccelerationStructureFlagsKHR m_BuildFlags = 0;
+		VkDeviceSize m_ScratchSize = 0;
+		VkDeviceSize m_ScratchAlignment = 0;
 
 		uint32_t m_InstanceCount = 0;
 	};

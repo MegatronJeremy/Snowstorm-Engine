@@ -3,10 +3,12 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
+#include <utility>
 #include <vector>
 
-// CPU-side data that frames in flight read while the next version is being written (#11). Both types are
+// CPU-side data that frames in flight read while the next version is being written (#11). The types are
 // GPU-free: the caller supplies the frame counter or frame slot that its fence wait has made safe.
 namespace Snowstorm
 {
@@ -60,6 +62,57 @@ namespace Snowstorm
 		std::vector<Slot> m_Slots;
 		size_t m_Current = 0;
 		uint64_t m_PublishedAt = 0;
+	};
+
+	// Work that waits for the next begun frame. A key holds one entry, so requests made while frames are skipped
+	// replace each other instead of accumulating. Main thread only.
+	template <typename... Args>
+	class KeyedWorkQueue
+	{
+	public:
+		using Fn = std::function<void(Args...)>;
+
+		void Queue(const void* key, Fn fn)
+		{
+			for (Entry& e : m_Entries)
+			{
+				if (e.Key == key)
+				{
+					e.Work = std::move(fn);
+					return;
+				}
+			}
+			m_Entries.push_back({key, std::move(fn)});
+		}
+
+		// The owner of `key` is being destroyed.
+		void Cancel(const void* key)
+		{
+			std::erase_if(m_Entries, [key](const Entry& e)
+			              { return e.Key == key; });
+		}
+
+		// Runs every entry once, in the order the keys were first queued.
+		void Drain(Args... args)
+		{
+			std::vector<Entry> entries;
+			entries.swap(m_Entries);
+			for (Entry& e : entries)
+			{
+				e.Work(args...);
+			}
+		}
+
+		[[nodiscard]] bool Empty() const { return m_Entries.empty(); }
+
+	private:
+		struct Entry
+		{
+			const void* Key;
+			Fn Work;
+		};
+
+		std::vector<Entry> m_Entries;
 	};
 
 	// One value mirrored into a copy per frame slot (a descriptor in each slot's set). A copy is brought up to

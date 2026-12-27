@@ -538,7 +538,7 @@ buffers are released. Textures are not swept yet.
 
 - **Use the instrumentation that already exists BEFORE writing ad-hoc probes.** This engine already has
   rich, always-on timing/state readouts. Check them first instead of scattering `SS_CORE_WARN` probes:
-  - The editor's **Performance panel** (`Snowstorm-Editor/Source/System/SceneHierarchySystem.cpp`) shows
+  - The editor's **Performance panel** (`Snowstorm-Editor/Source/Panels/PerformancePanel.cpp`) shows
     per-phase + per-**system** CPU ms, per-**pass GPU** ms (timestamp scopes), draw/batch/instance/
     triangle counts, and cull stats, smoothed and heat-colored. A "which part of the frame is slow"
     question is usually answered by reading this, not by instrumenting.
