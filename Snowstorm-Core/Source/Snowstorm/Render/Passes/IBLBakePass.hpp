@@ -50,7 +50,7 @@ namespace Snowstorm
 			m_Ring.Tick();
 		}
 
-		// True until the output textures exist. Creating them is the one step that wants an idle GPU.
+		// True until the output textures exist. RenderSystem drains the GPU before creating them.
 		[[nodiscard]] bool NeedsDrain() const { return !m_Outputs[0].IrradianceCube; }
 
 		// False while frames in flight may still read the set a re-bake would write.
@@ -61,6 +61,10 @@ namespace Snowstorm
 
 		[[nodiscard]] bool IsBaked() const { return m_Baked; }
 
+		// True once any bake is published. Stays true across Invalidate(), so consumers keep the old maps
+		// until the re-bake replaces them.
+		[[nodiscard]] bool HasPublishedMaps() const { return m_Ring.Filled; }
+
 		// Force the next AddBakePasses to re-bake (clears m_Baked). Call when the inputs the maps were
 		// baked from change — the sky/environment or the sun — e.g. after a scene load. Without this the
 		// maps stay frozen at whatever environment was current on the first-ever bake (a black/empty world
@@ -68,13 +72,13 @@ namespace Snowstorm
 		// dispatches re-run. Implements the "re-bake on environment change" follow-up (#64).
 		void Invalidate() { m_Baked = false; }
 
-		// Bindless indices of the baked maps (valid once IsBaked()). 0 before the bake.
+		// Bindless indices of the published maps (valid once HasPublishedMaps()).
 		[[nodiscard]] uint32_t IrradianceIndex() const;
 		[[nodiscard]] uint32_t PrefilteredIndex() const;
 		[[nodiscard]] uint32_t BRDFLutIndex() const;
 		[[nodiscard]] uint32_t PrefilteredMipCount() const;
 
-		// The baked map textures, so the consuming pass can declare Reads{Sampled} on them. Null before bake.
+		// The published map textures, so the consuming pass can declare Reads{Sampled} on them. Null before bake.
 		[[nodiscard]] const Ref<Texture>& IrradianceCube() const { return Published().IrradianceCube; }
 		[[nodiscard]] const Ref<Texture>& PrefilteredCube() const { return Published().PrefilteredCube; }
 		[[nodiscard]] const Ref<Texture>& BRDFLut() const { return m_BRDFLut; }
@@ -91,8 +95,7 @@ namespace Snowstorm
 		[[nodiscard]] const OutputSet& Published() const { return m_Outputs[m_Ring.Front]; }
 
 		// The output maps (both cube sets + LUT + views). Needed by BOTH paths — the cache-hit path uploads
-		// into these, the miss path computes into them. Registers the views in the bindless arrays (updates the
-		// bindless descriptor set — caller must have drained the GPU first). Idempotent.
+		// into these, the miss path computes into them. Registers the views in the bindless arrays. Idempotent.
 		void EnsureOutputTextures();
 
 		// The four bake compute pipelines + the intermediate env cube. Only the MISS path needs these; the
