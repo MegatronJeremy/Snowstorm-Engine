@@ -153,7 +153,7 @@ namespace Snowstorm
 				cascadeFit.Fit = CascadeMath::ComputeFit(
 				    invViewProj, cam.PerspectiveNear, cam.PerspectiveFar, sunDir,
 				    static_cast<uint32_t>(std::clamp(CVars::ShadowCascadeCount.Get(), 1, 4)), lambda, tile,
-				    cam.PerspectiveFar * 0.25f);
+				    cam.PerspectiveFar * 0.25f, CVars::ShadowCascadeBlend.Get());
 				const glm::mat4& view = camView.get<CameraRuntimeComponent>(camEntity).View;
 				cascadeFit.ViewDepthRow = -glm::vec4(view[0][2], view[1][2], view[2][2], view[3][2]);
 				cascadeFit.Valid = true;
