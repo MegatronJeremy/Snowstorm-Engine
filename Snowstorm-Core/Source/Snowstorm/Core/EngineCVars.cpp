@@ -114,6 +114,8 @@ namespace Snowstorm::CVars
 
 	CVar<int> ShadersOpt{"render.shaders.opt", -1, "dxc optimization level for non-debug shaders: -1 passes no flag (dxc's default, -O3), 0..3 pass -O0..-O3. Part of the .spv cache key. Startup-only; ignored with render.shaders.debug.", CVarFlags::ReadOnly};
 
+	CVar<bool> ShadersCookedStrict{"render.shaders.cooked.strict", false, "Log an [error] for every engine shader permutation the cooked store (Engine/cooked/shaders) should answer and does not, so a cooked build finds a call site the permutations table misses. Only meaningful after Scripts/cook-shaders.py --store. Startup-only.", CVarFlags::ReadOnly};
+
 	CVar<bool> Fp16{"render.fp16", true, "Allow the fp16 shader permutation (SS_FP16) and fp16 neural weights on devices that support them; off forces the fp32 path everywhere. Startup-only: it re-keys the .spv cache.", CVarFlags::ReadOnly};
 
 	CVar<int> WgAo{"render.wg.ao", 8, "Compute workgroup tile of the RT ambient-occlusion pass (AO.comp). Square workgroup side: 4, 8 or 16 (anything else uses 8). Compile-time (SS_WG_X/SS_WG_Y) and dispatch math move together. Startup-only: a non-default side is a new shader permutation that compiles at runtime.", CVarFlags::ReadOnly};
