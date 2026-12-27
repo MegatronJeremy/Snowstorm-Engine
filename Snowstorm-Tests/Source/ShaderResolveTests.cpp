@@ -107,7 +107,7 @@ TEST_CASE("ShaderManifest: the cooked blob answers only while source and blob ar
 	Write(store / e.blob, spirv);
 	Write(store / "shaders.manifest.json", CookedManifestToJson(written));
 
-	const auto m = LoadCookedManifest(store);
+	const auto m = LoadCookedManifest(store).manifest;
 	REQUIRE(m);
 	REQUIRE(m->dxcId == "id");
 	const auto find = [&](const std::optional<uint64_t> key)
@@ -130,6 +130,36 @@ TEST_CASE("ShaderManifest: an unreadable manifest is no store", "[shader]")
 	REQUIRE_FALSE(ParseCookedManifest(""));
 	REQUIRE_FALSE(ParseCookedManifest("{\"cookVersion\": 2, \"dxcId\": \"\", \"entries\": []}"));
 	REQUIRE(ParseCookedManifest(CookedManifestToJson({})));
+}
+
+TEST_CASE("ShaderManifest: an absent store differs from an unreadable one", "[shader]")
+{
+	const fs::path store = FreshDir("ss_cooked_store_state");
+	REQUIRE_FALSE(LoadCookedManifest(store).exists);
+	REQUIRE_FALSE(LoadCookedManifest(store / "missing").exists);
+
+	Write(store / "shaders.manifest.json", "{\"cookVersion\": 1,");
+	REQUIRE(LoadCookedManifest(store).exists);
+	REQUIRE_FALSE(LoadCookedManifest(store).manifest);
+
+	Write(store / "shaders.manifest.json", CookedManifestToJson({}));
+	REQUIRE(LoadCookedManifest(store).manifest);
+	fs::remove_all(store);
+}
+
+TEST_CASE("ShaderDxcId: hashes every byte of the driver and the compiler library", "[shader]")
+{
+	const fs::path dir = FreshDir("ss_dxc_id");
+	REQUIRE(ShaderDxcId(dir / "dxc.exe").empty());
+
+	// Bytes a text-mode or formatted read would alter.
+	const std::string exe("MZ\0\r\n\x1a \xff", 8);
+	const std::string dll("\n\0\t", 3);
+	Write(dir / "dxc.exe", exe);
+	REQUIRE(ShaderDxcId(dir / "dxc.exe") == ShaderKeyToHex(ShaderKeyAppend(0, exe)));
+	Write(dir / "dxcompiler.dll", dll);
+	REQUIRE(ShaderDxcId(dir / "dxc.exe") == ShaderKeyToHex(ShaderKeyAppend(ShaderKeyAppend(0, exe), dll)));
+	fs::remove_all(dir);
 }
 
 TEST_CASE("ShaderResolve: strict mode reports only what the cook covers", "[shader]")

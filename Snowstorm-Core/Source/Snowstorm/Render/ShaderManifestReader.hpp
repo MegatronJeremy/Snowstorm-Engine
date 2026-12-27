@@ -45,12 +45,23 @@ namespace Snowstorm
 		}
 	}
 
-	[[nodiscard]] inline std::optional<CookedShaderManifest> LoadCookedManifest(const std::filesystem::path& storeDir)
+	// exists without a manifest is a damaged or foreign store, which the caller reports. No store at all is normal.
+	struct CookedManifestFile
 	{
-		std::ifstream in(storeDir / "shaders.manifest.json", std::ios::binary);
+		bool exists = false;
+		std::optional<CookedShaderManifest> manifest;
+	};
+
+	[[nodiscard]] inline CookedManifestFile LoadCookedManifest(const std::filesystem::path& storeDir)
+	{
+		const std::filesystem::path path = storeDir / "shaders.manifest.json";
+		std::error_code ec;
+		if (!std::filesystem::exists(path, ec))
+			return {};
+		std::ifstream in(path, std::ios::binary);
 		if (!in)
-			return std::nullopt;
+			return {true, std::nullopt};
 		const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-		return ParseCookedManifest(text);
+		return {true, ParseCookedManifest(text)};
 	}
 }
