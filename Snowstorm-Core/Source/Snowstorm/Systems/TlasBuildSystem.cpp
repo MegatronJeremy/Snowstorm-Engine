@@ -18,6 +18,7 @@
 #include "Snowstorm/World/World.hpp"
 
 #include "Platform/Vulkan/VulkanBindlessManager.hpp"
+#include "Platform/Vulkan/VulkanBuffer.hpp"
 #include "Platform/Vulkan/VulkanTlas.hpp"
 
 namespace Snowstorm
@@ -26,8 +27,8 @@ namespace Snowstorm
 	{
 		// Writes `bytes` into a ring buffer that no frame in flight reads and returns its device address. A read by
 		// address is invisible to validation: rewriting a buffer in place under one was a VK_ERROR_DEVICE_LOST.
-		// DEVICE-LOCAL: the shaders read it on the hot path and it is written only on a rebuild, so SetData takes
-		// the staging upload.
+		// DEVICE-LOCAL: the shaders read it on the hot path and it is written only on a rebuild. The copy is
+		// recorded at the head of the frame that reads it.
 		uint64_t UploadToRing(FrameSlotRing<Ref<Buffer>>& ring, const uint64_t frame, const void* data, const size_t bytes,
 		                      const char* debugName)
 		{
@@ -36,7 +37,7 @@ namespace Snowstorm
 			{
 				buffer = Buffer::Create(bytes, BufferUsage::Storage, nullptr, false, debugName);
 			}
-			buffer->SetData(data, bytes, 0);
+			std::static_pointer_cast<VulkanBuffer>(buffer)->SetDataAtFrameStart(data, bytes);
 			return buffer->GetGPUAddress();
 		}
 	}
@@ -168,11 +169,8 @@ namespace Snowstorm
 			// Read the material up front: it decides both the geometry record and whether this is a cutout
 			// instance (which picks the OMM BLAS and drops FORCE_NO_OPAQUE). May be null (async) — then the
 			// record stays a BaseColor-white fallback and the instance is treated as opaque.
-			const Material::Constants* c = nullptr;
-			if (const auto* matc = reg.try_get_const<MaterialComponent>(e); matc && matc->MaterialInstance)
-			{
-				c = &matc->MaterialInstance->GetConstants();
-			}
+			const auto* matc = reg.try_get_const<MaterialComponent>(e);
+			const Material::Constants* c = matc && matc->MaterialInstance ? &matc->MaterialInstance->GetConstants() : nullptr;
 			const bool masked = c && c->AlphaMaskEnabled != 0;
 			// The OMM bakes the albedo alpha ONCE at BLAS build and caches the result. If the albedo texture isn't
 			// resident yet (its slot still holds the async magenta placeholder, alpha = 1), that bake classifies
@@ -187,14 +185,10 @@ namespace Snowstorm
 
 			// OMM path builds a GPU-baked micromap BLAS; it returns null while the bake compute pipeline is still
 			// compiling, so fall back to the plain BLAS + FORCE_NO_OPAQUE any-hit that frame (retried next build).
-			Ref<BLAS> blas;
-			bool ommBuilt = false;
-			if (useOmm)
-			{
-				blas = mc.MeshInstance->GetOrBuildOmmBlas(kOmmSubdivisionLevel, c->AlbedoTextureIndex, c->AlphaCutoff,
-				                                          c->BaseColor.a);
-				ommBuilt = blas != nullptr;
-			}
+			Ref<BLAS> blas = useOmm ? mc.MeshInstance->GetOrBuildOmmBlas(kOmmSubdivisionLevel, c->AlbedoTextureIndex,
+			                                                             c->AlphaCutoff, c->BaseColor.a)
+			                        : nullptr;
+			const bool ommBuilt = blas != nullptr;
 			if (!ommBuilt)
 			{
 				blas = mc.MeshInstance->GetOrBuildBLAS();
@@ -254,25 +248,23 @@ namespace Snowstorm
 		auto& emissiveGeo = SingletonView<ReflectionGeometrySingleton>();
 		emissiveGeo.EmissiveCount = 0;
 		emissiveGeo.EmissiveAddress = 0;
-		if (emissiveNee && !emissiveInputs.empty())
+		const EmissiveLightList::Result list =
+		    emissiveNee && !emissiveInputs.empty() ? EmissiveLightList::Build(emissiveInputs) : EmissiveLightList::Result{};
+		if (list.Truncated)
 		{
-			const EmissiveLightList::Result list = EmissiveLightList::Build(emissiveInputs);
-			if (list.Truncated)
+			SS_CORE_WARN("Emissive NEE disabled: more than {} emissive triangles (emission is gathered by BSDF sampling only).",
+			             EmissiveLightList::kMaxTriangles);
+		}
+		else if (!list.Triangles.empty())
+		{
+			const uint32_t n = static_cast<uint32_t>(list.Triangles.size());
+			emissiveGeo.EmissiveAddress =
+			    UploadToRing(emissiveGeo.EmissiveTables, ServiceView<RendererService>().GetFrameCounter(),
+			                 list.Triangles.data(), n * sizeof(EmissiveLightList::GpuTriangle), "EmissiveLightList");
+			emissiveGeo.EmissiveCount = n;
+			for (size_t i = 0; i < geoRecords.size(); ++i)
 			{
-				SS_CORE_WARN("Emissive NEE disabled: more than {} emissive triangles (emission is gathered by BSDF sampling only).",
-				             EmissiveLightList::kMaxTriangles);
-			}
-			else if (!list.Triangles.empty())
-			{
-				const uint32_t n = static_cast<uint32_t>(list.Triangles.size());
-				emissiveGeo.EmissiveAddress =
-				    UploadToRing(emissiveGeo.EmissiveTables, ServiceView<RendererService>().GetFrameCounter(),
-				                 list.Triangles.data(), n * sizeof(EmissiveLightList::GpuTriangle), "EmissiveLightList");
-				emissiveGeo.EmissiveCount = n;
-				for (size_t i = 0; i < geoRecords.size(); ++i)
-				{
-					geoRecords[i].EmissiveFirstTriangle = list.FirstTriangle[i];
-				}
+				geoRecords[i].EmissiveFirstTriangle = list.FirstTriangle[i];
 			}
 		}
 
@@ -297,8 +289,8 @@ namespace Snowstorm
 		m_TLAS->Build(instances);
 		m_BuiltOnce = true;
 
-		// Point the bindless TLAS slot at the freshly built AS so ray-query shaders trace this scene. This phase runs
-		// before BeginFrame, so the frame about to be recorded already sees it.
+		// Point the bindless TLAS slot at the new AS. This phase runs before BeginFrame, which writes the descriptor
+		// and records the build and the table copies, so the frame about to be recorded already sees them.
 		const auto vkTlas = std::static_pointer_cast<VulkanTlas>(m_TLAS);
 		VulkanBindlessManager::Get().SetAccelerationStructure(vkTlas->GetHandle());
 
@@ -314,14 +306,11 @@ namespace Snowstorm
 		// Cutouts whose albedo hasn't streamed in bake no OMM this frame and run on the any-hit fallback (correct,
 		// just unoptimized); they re-bake once resident. Log the count only when it changes (settles to 0 as
 		// textures land) so a slow load doesn't spam.
-		if (ommDeferred != m_LastOmmDeferredLogged)
+		if (ommDeferred != m_LastOmmDeferredLogged && ommDeferred > 0)
 		{
-			if (ommDeferred > 0)
-			{
-				SS_CORE_INFO("OMM bake deferred for {} cutout instance(s) awaiting albedo residency.", ommDeferred);
-			}
-			m_LastOmmDeferredLogged = ommDeferred;
+			SS_CORE_INFO("OMM bake deferred for {} cutout instance(s) awaiting albedo residency.", ommDeferred);
 		}
+		m_LastOmmDeferredLogged = ommDeferred;
 	}
 
 	void TlasBuildSystem::DeclareAccess(SystemAccess& a) const

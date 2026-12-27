@@ -415,6 +415,7 @@ namespace Snowstorm
 		// CloseProject already drained the GPU and dropped the old World (if there was one), so build
 		// the new project's World fresh and wire it up the same way OnAttach does.
 		m_ActiveWorld = CreateRef<World>();
+		m_GameView = {}; // its entity belongs to the replaced world
 		InitializeActiveWorld();
 
 		// Deferred, same as a normal "Open Scene". If the project has no start scene yet (e.g. a
@@ -1451,6 +1452,12 @@ namespace Snowstorm
 				m_PlaySnapshot.clear();
 			}
 			m_WasPlaying = playing;
+
+			// After the snapshot, so a lent camera is never in it, and after the restore, which destroys it.
+			const auto& sim = m_ActiveWorld->GetSingleton<SimulationStateSingleton>();
+			const auto& input = m_ActiveWorld->GetSingleton<InputStateSingleton>();
+			m_GameView.Update(m_ActiveWorld->GetRegistry(), m_RenderTargetEntity.Handle(),
+			                  sim.IsPossessing() && input.GameCaptured);
 		}
 
 		// Publish the current scene file + unsaved-changes flag to the status bar. Done here (once per

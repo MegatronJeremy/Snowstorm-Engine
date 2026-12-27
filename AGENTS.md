@@ -465,8 +465,13 @@ Worked example, the **asset pipeline** (the engine's biggest deliberate simplifi
 - **What Snowstorm does instead, deliberately:** `Import` adds a `handle → path` row to a JSON registry,
   where the path is a mounted name (`/Game/...`) rather than wherever the file sat on the authoring
   machine. There IS a cook step now: meshes, textures, shaders and IBL cook to artifacts under
-  `Engine/cache`, keyed on a **content hash** (mtime is only a cheap gate), driven by `--cook.assets` or
-  *File > Cook Assets*. What is still missing is the `.meta` sidecar, hot-reload, async streaming, and a
+  `Engine/cache`, named by a **content hash** of the source and every cook input (`DerivedDataKey`, the
+  Unreal DDC model), driven by `--cook.assets` or *File > Cook Assets*. Two versions of one asset are two
+  entries, never one overwritten file. A `.gltf`'s external
+  `.bin` is not hashed, so editing only the `.bin` still hits the old mesh and two `.gltf` files with identical
+  text share one entry. `SourceHashIndex` (`Engine/cache/source-index.json`, per checkout,
+  like git's index) maps a source's size and mtime to its hash, so a hit reads only the blob. A changed
+  stamp rehashes, and unchanged bytes still hit. What is still missing is the `.meta` sidecar, hot-reload, async streaming, and a
   GUID separate from the path. The honest upgrade path from here: `.meta` sidecars (which is also what
   would let a texture's compression role be overridden per asset rather than derived from material
   slots) → a file watcher → async streaming. Treat `AssetRegistry` / `AssetManagerSingleton` as the seam
@@ -538,7 +543,7 @@ buffers are released. Textures are not swept yet.
 
 - **Use the instrumentation that already exists BEFORE writing ad-hoc probes.** This engine already has
   rich, always-on timing/state readouts. Check them first instead of scattering `SS_CORE_WARN` probes:
-  - The editor's **Performance panel** (`Snowstorm-Editor/Source/System/SceneHierarchySystem.cpp`) shows
+  - The editor's **Performance panel** (`Snowstorm-Editor/Source/Panels/PerformancePanel.cpp`) shows
     per-phase + per-**system** CPU ms, per-**pass GPU** ms (timestamp scopes), draw/batch/instance/
     triangle counts, and cull stats, smoothed and heat-colored. A "which part of the frame is slow"
     question is usually answered by reading this, not by instrumenting.
