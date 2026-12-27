@@ -63,7 +63,7 @@ It is not a shipping path: it measures worse than the average it replaces at eve
 ## Limits
 
 - One bounce, Lambertian hits only. Metal-on-metal interreflection is absent (the path tracer has it).
-- Off-screen bounce light is approximated. A hit's own indirect light is the sky cube times `render.gi.bounce_ambient`, unoccluded, which stands in for every bounce past the second: about right under open sky, too bright under a roof. In Sponza's side colonnade with the torches off, shaded pixels are 11.5x the path tracer (19x before the specular occlusion above). With the torches on they are 0.92x. The structural fix is a world-space radiance cache for those hits.
+- Off-screen bounce light is approximated. A hit's own indirect light is the sky cube times `render.gi.bounce_ambient`, unoccluded, which stands in for every bounce past the second: about right under open sky, too bright under a roof. In Sponza's side colonnade with the torches off, shaded pixels are 11.5x the path tracer (19x before the specular occlusion above). With the torches on they are 0.92x. A world-space radiance cache for those hits exists as `render.ddgi`, which is off by default: the [Render README](../../Snowstorm-Core/Source/Snowstorm/Render/README.md#ddgi-probe-volume) says why.
 - Range-limited: a ray that exhausts `render.gi.range` lands in the sky miss branch, so too short a range leaks unoccluded sky into closed interiors. 17 improved FLIP on all three viewpoints (mean -9.6%) over the earlier default.
 - Half-resolution trace. Thin features rely on the depth-aware upsample.
 

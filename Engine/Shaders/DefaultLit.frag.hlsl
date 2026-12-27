@@ -449,8 +449,9 @@ float3 FresnelSchlickRoughness(float cosTheta, float3 F0, float roughness)
 // positionWS/Ng/pixelPos are only used by the RT reflection blend (SS_RAYTRACING); the raster build
 // ignores them. When useGIDiffuse != 0, the baked-irradiance DIFFUSE term is REPLACED by giDiffuse (the
 // traced 1-bounce GI): the diffuse indirect becomes scene-derived instead of the constant sky
-// approximation (Lumen/RTXGI model). Specular (env cube + RT reflection) is unaffected. giDiffuse already
-// carries the receiver albedo + GIIntensity; kd (metal energy) and ao still modulate it here.
+// approximation (Lumen/RTXGI model). giIrradiance then also occludes the env-cube specular, and only the RT
+// reflection specular is unaffected. giDiffuse already carries the receiver albedo + GIIntensity; kd (metal
+// energy) and ao still modulate it here.
 float3 ComputeIBL(float3 N, float3 V, float3 albedo, float3 F0, float roughness, float metallic, float ao, float3 positionWS, float3 Ng, float2 pixelPos, uint useGIDiffuse, float3 giDiffuse, float3 giIrradiance)
 {
 	if (IrradianceCubeIndex == 0)
@@ -493,13 +494,10 @@ float3 ComputeIBL(float3 N, float3 V, float3 albedo, float3 F0, float roughness,
 	// diffuse below.
 	float3 specular = envRadiance * specWeight * IBLIntensity;
 
-	// #163: when RT GI is active the diffuse indirect above is scene-traced + occluded (giDiffuse), but this
-	// env-cube specular stays un-occluded. On ROUGH surfaces its wide lobe behaves like a second, un-occluded
-	// ambient that overlaps the occluded diffuse GI and over-fills shadows vs the path-traced reference (the
-	// whole measured RT-GI-on brightness gap traced to this term). Real engines feed rough specular from the
-	// same occluded scene radiance (Lumen's radiance cache), not an un-occluded skybox; lacking that here,
-	// fade the rough env-cube specular by roughness so it defers to the traced GI. Smooth surfaces keep it
-	// (a genuine mirror-ish reflection, and the RT reflection below replaces it for roughness < cutoff).
+	// With RT GI the env cube still holds the open sky, so this specular is attenuated twice. The roughness fade
+	// (#163) makes ROUGH surfaces, whose wide lobe overlaps the diffuse indirect, defer further to the traced
+	// GI: the ratio below is gathered around N, not over the specular lobe. Smooth surfaces keep the term, and
+	// the RT reflection below replaces it for roughness < cutoff.
 	if (useGIDiffuse != 0)
 	{
 		specular *= 1.0 - GISpecAmbientFade * saturate(roughness);
@@ -870,8 +868,8 @@ float4 main(PSInput i) : SV_Target0
 
 	// 1-bounce RT diffuse GI (#118): when active, the traced indirect REPLACES the DIFFUSE ambient (Lumen/
 	// RTXGI model): the diffuse fill becomes scene-derived (color bleed, contact fill) instead of the
-	// constant sky guess. Specular ambient (env cube / RT reflection) is unaffected. Off => the baked/
-	// analytic diffuse as before.
+	// constant sky guess. It also occludes the env-cube specular (ComputeIBL), while the RT reflection is
+	// unaffected. Off => the baked/analytic diffuse as before.
 	uint useGI = 0;
 	float3 giDiffuse = float3(0, 0, 0);
 	if (GITextureIndex != 0)
