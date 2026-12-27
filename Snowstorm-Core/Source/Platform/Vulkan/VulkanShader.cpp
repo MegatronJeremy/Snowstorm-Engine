@@ -6,6 +6,8 @@
 #include "Snowstorm/Core/Log.hpp"
 #include "Snowstorm/Render/Renderer.hpp"
 #include "Snowstorm/Render/ShaderCompile.hpp"
+#include "Snowstorm/Render/ShaderManifestReader.hpp"
+#include "Snowstorm/Render/ShaderResolve.hpp"
 #include "Snowstorm/Render/SpirvBlobValidation.hpp"
 
 #include <algorithm>
@@ -28,60 +30,9 @@ namespace Snowstorm
 
 	namespace
 	{
-		std::string ReadTextFileOrEmpty(const fs::path& p)
-		{
-			std::ifstream in(p, std::ios::in);
-			if (!in.is_open())
-				return {};
-
-			std::stringstream ss;
-			ss << in.rdbuf();
-			return ss.str();
-		}
-
-		std::string ToHex64(const uint64_t v)
-		{
-			return ShaderKeyToHex(v);
-		}
-
 		fs::path GetDxcExePath()
 		{
 			return GetEngineRoot() / "Tools" / "dxc" / "dxc.exe";
-		}
-
-		// Fold every shared .hlsli header into the cache key. The cache key otherwise hashes only the
-		// top-level .hlsl source, so editing an included header (e.g. Engine.hlsli, which defines the
-		// FrameCB/MaterialCB layouts shared by all shaders) would NOT invalidate the cached SPIR-V —
-		// the stale shader keeps the old cbuffer layout while C++ uploads the new one, silently
-		// corrupting every cbuffer read (symptom: black/unlit geometry). A full #include dependency
-		// parse is overkill for a single flat include dir; hashing all headers in it is a deliberately
-		// smaller version that catches any header edit. Headers are sorted and hashed with their names, so the hash is order-stable.
-		uint64_t HashIncludeHeaders()
-		{
-			const fs::path includeDir = GetEngineRoot() / "Engine" / "Shaders" / "Include";
-			std::error_code ec;
-			if (!fs::exists(includeDir, ec))
-			{
-				return 0;
-			}
-
-			std::vector<fs::path> headers;
-			for (const auto& entry : fs::directory_iterator(includeDir, ec))
-			{
-				if (entry.is_regular_file() && entry.path().extension() == ".hlsli")
-				{
-					headers.push_back(entry.path());
-				}
-			}
-			std::ranges::sort(headers);
-
-			uint64_t h = 0;
-			for (const fs::path& header : headers)
-			{
-				const std::string text = ReadTextFileOrEmpty(header);
-				h = ShaderHeaderAppend(h, header.filename().string(), text);
-			}
-			return h;
 		}
 
 		fs::path GetShaderCacheDir()
@@ -334,58 +285,23 @@ namespace Snowstorm
 				fs::remove(tmp, ec);
 		}
 
-		// Compile a single-stage HLSL file DIRECTLY (no #type split, no temp file — the file itself is a
-		// plain single-`main` shader) to a cached .spv for the given DXC profile. `flagsTag` distinguishes
-		// stage profiles in the cache key so a vert and frag of the same content don't collide. Returns
-		// false (outSpv empty) on failure.
-		bool CompileStageFileToSpirvCache(const std::string& sourcePath, const wchar_t* profile,
-		                                  const char* flagsTag, const ShaderDefines& defines, bool debug,
-		                                  std::string& outSpv)
+		// Runs dxc into the user cache. Returns the .spv path, empty on failure. `origin` turns into UserCache
+		// when another worker published the same output first.
+		std::string CompileIntoUserCache(const std::string& sourcePath, const fs::path& srcPath, const fs::path& outSpvPath,
+		                                 const uint64_t h, const wchar_t* profile, const ShaderDefines& defines,
+		                                 const bool debug, const int optLevel, ShaderOrigin& origin)
 		{
-			// Shader load paths are engine-relative (e.g. "Engine/Shaders/Foo.hlsl"). Resolve against the
-			// engine root (exe-relative) so a moved/packaged exe still finds them; an absolute path (rare)
-			// passes through unchanged.
-			// Engine shaders live under the engine root; a game's shaders live in its own project. See
-			// ResolveShaderSource.
-			const fs::path srcPath = ResolveShaderSource(sourcePath);
-			const fs::path cacheDir = GetShaderCacheDir();
-			fs::create_directories(cacheDir);
-
-			const std::string fullText = ReadTextFileOrEmpty(srcPath);
-			if (fullText.empty())
-			{
-				SS_CORE_ERROR("Shader source is empty or missing: {}", sourcePath);
-				return false;
-			}
-
-			// Defines and the opt level key the cache so variants never collide on one .spv.
-			// render.shaders.opt is ReadOnly, so every call in a run sees one level.
-			const int optLevel = CVars::ShadersOpt.Get();
-			const uint64_t h = ComputeShaderKey(fullText, HashIncludeHeaders(), flagsTag, defines, debug, optLevel);
-
-			const std::string key = ToHex64(h);
-			const std::string stem = srcPath.stem().string(); // e.g. "Mesh.vert" -> "Mesh.vert"
-			const fs::path outSpvPath = cacheDir / (stem + "_" + key + ".spv");
-
-			if (CachedSpirvIsValid(outSpvPath, h, false))
-			{
-				outSpv = outSpvPath.string();
-				return true;
-			}
-
-			// dxc is only needed to COMPILE, so it is checked here rather than on entry. It used to be
-			// required before the cache was consulted, which made a 15 MB tool a hard dependency of a run
-			// that never invokes it: a build shipping a warm shader cache had to carry it anyway.
-			//
-			// The source text is still read above, because the cache key is derived from it. Dropping that
-			// too needs a cook index recording key-per-shader, which is a larger change than this one.
+			// dxc is only needed to COMPILE, so it is checked here: a run served by the cooked store or a warm
+			// cache does not need it.
 			const fs::path dxcExe = GetDxcExePath();
 			if (!fs::exists(dxcExe))
 			{
-				SS_CORE_ERROR("DXC not found at {} (needed to compile {}; no cached SPIR-V for it)",
+				SS_CORE_ERROR("DXC not found at {} (needed to compile {}; no cooked or cached SPIR-V for it)",
 				              dxcExe.string(), sourcePath);
-				return false;
+				return {};
 			}
+			std::error_code dirEc;
+			fs::create_directories(outSpvPath.parent_path(), dirEc);
 
 			// Now that shader compilation runs on JobSystem workers, the SAME output .spv can be requested by
 			// two workers at once — e.g. Mesh.vert.hlsl is shared by the DefaultLit and Mandelbrot pipelines,
@@ -412,8 +328,8 @@ namespace Snowstorm
 			// Re-check under the lock: another worker may have finished this exact output while we waited.
 			if (CachedSpirvIsValid(outSpvPath, h, true))
 			{
-				outSpv = outSpvPath.string();
-				return true;
+				origin = ShaderOrigin::UserCache;
+				return outSpvPath.string();
 			}
 
 			// Compile the real source file directly (DXC resolves #include via -I; the file is unmodified).
@@ -428,7 +344,7 @@ namespace Snowstorm
 			if (!CompileStageWithDxc(dxcExe, srcPath, tmpSpvPath, profile, defines, debug, optLevel))
 			{
 				fs::remove(tmpSpvPath, ec);
-				return false;
+				return {};
 			}
 			// Stamp first, blob second: the stamp is derived from the tmp bytes, and the unlocked validator treats
 			// a stamp without a blob as a miss but a blob without a stamp as corrupt.
@@ -442,12 +358,89 @@ namespace Snowstorm
 				if (!fs::exists(outSpvPath))
 				{
 					SS_CORE_ERROR("Could not publish compiled shader {}", outSpvPath.string());
-					return false;
+					return {};
 				}
 			}
 
-			outSpv = outSpvPath.string();
-			return true;
+			return outSpvPath.string();
+		}
+
+		fs::path GetCookedShaderDir()
+		{
+			return GetEngineRoot() / "Engine" / "cooked" / "shaders";
+		}
+
+		// Read once: the store is written only by the cook tool, before the run.
+		const std::optional<CookedShaderManifest>& GetCookedManifest()
+		{
+			static const std::optional<CookedShaderManifest> s_Manifest = LoadCookedManifest(GetCookedShaderDir());
+			return s_Manifest;
+		}
+
+		// The key does not cover the compiler, so with sources present a store cooked by another dxc is skipped.
+		bool CookedByCurrentDxc(const CookedShaderManifest& m)
+		{
+			static const std::string s_DxcId = ShaderDxcId(GetDxcExePath());
+			return s_DxcId.empty() || s_DxcId == m.dxcId;
+		}
+
+		// Produces the .spv for one stage file (a plain single-`main` HLSL file): cooked store, then user
+		// cache, then dxc. Without the source file only the cooked store can answer. Returns false on failure.
+		bool CompileStageFileToSpirvCache(const std::string& sourcePath, const std::string_view stage,
+		                                  const ShaderDefines& defines, const bool debug, std::string& outSpv)
+		{
+			// Shader load paths are engine-relative (e.g. "Engine/Shaders/Foo.hlsl"). Resolve against the
+			// engine root (exe-relative) so a moved/packaged exe still finds them; an absolute path (rare)
+			// passes through unchanged. A game's shaders live in its own project. See ResolveShaderSource.
+			const fs::path srcPath = ResolveShaderSource(sourcePath);
+			std::error_code ec;
+			const bool hasSource = fs::exists(srcPath, ec);
+			const std::string fullText = hasSource ? ReadShaderText(srcPath) : std::string{};
+			if (hasSource && fullText.empty())
+			{
+				SS_CORE_ERROR("Shader source is empty: {}", sourcePath);
+				return false;
+			}
+
+			// Defines and the opt level key the cache so variants never collide on one .spv.
+			// render.shaders.opt is ReadOnly, so every call in a run sees one level.
+			const ShaderStageRecipe recipe = RecipeFor(stage);
+			const int optLevel = CVars::ShadersOpt.Get();
+			std::optional<uint64_t> key;
+			if (hasSource)
+			{
+				const uint64_t headers = HashShaderHeaders(GetEngineRoot() / "Engine" / "Shaders" / "Include");
+				key = ComputeShaderKey(fullText, headers, recipe.flagsTag, defines, debug, optLevel);
+			}
+			const fs::path outSpvPath = key ? GetShaderCacheDir() / (srcPath.stem().string() + "_" + ShaderKeyToHex(*key) + ".spv") : fs::path{};
+
+			const auto cooked = [&]() -> std::string
+			{
+				const auto& manifest = GetCookedManifest();
+				const std::string name = CookedSourceName(srcPath, GetEngineRoot(), sourcePath);
+				std::string blob;
+				if (manifest && (!key || CookedByCurrentDxc(*manifest)))
+				{
+					blob = FindCookedBlob(*manifest, GetCookedShaderDir(), name, stage, defines, debug, key).string();
+				}
+				if (blob.empty() && CVars::ShadersCookedStrict.Get() && IsCookedStoreRequest(name, defines, debug))
+					SS_CORE_ERROR("Uncooked shader permutation: {} [{}]", sourcePath, JoinDefines(defines));
+				return blob;
+			};
+			const auto cached = [&]() -> std::string
+			{ return key && CachedSpirvIsValid(outSpvPath, *key, false) ? outSpvPath.string() : std::string{}; };
+			const auto compile = [&](ShaderOrigin& origin) -> std::string
+			{
+				if (!key)
+				{
+					SS_CORE_ERROR("No source and no cooked SPIR-V for shader {} [{}]", sourcePath, JoinDefines(defines));
+					return {};
+				}
+				return CompileIntoUserCache(sourcePath, srcPath, outSpvPath, *key, recipe.profile, defines, debug, optLevel, origin);
+			};
+
+			outSpv = ResolveShaderSpirv(cooked, cached, compile, g_ShaderResolveStats);
+			return !outSpv.empty();
 		}
 
 	}
@@ -530,8 +523,8 @@ namespace Snowstorm
 			std::string vert, frag;
 			// SM 6.5 (was 6.0): the fragment stage may use inline ray query for RT sun shadows (#118); it's a
 			// strict superset so vertex/fragment shaders that don't use it compile identically.
-			if (!CompileStageFileToSpirvCache(m_VertPath, L"vs_6_5", "v5_vulkan1.2_dxlayout_Zpr_preservebind_vs65", defines, debug, vert) ||
-			    !CompileStageFileToSpirvCache(m_FragPath, L"ps_6_5", "v5_vulkan1.2_dxlayout_Zpr_preservebind_ps65", defines, debug, frag))
+			if (!CompileStageFileToSpirvCache(m_VertPath, "vert", defines, debug, vert) ||
+			    !CompileStageFileToSpirvCache(m_FragPath, "frag", defines, debug, frag))
 			{
 				SS_CORE_ERROR("VulkanShader: failed to compile graphics shader {}", m_Filepath);
 				return; // leaves m_Ready false: the pipeline never builds, rather than building from garbage
@@ -558,7 +551,7 @@ namespace Snowstorm
 		}
 
 		std::string comp;
-		if (!CompileStageFileToSpirvCache(m_VertPath, L"cs_6_5", "v5_vulkan1.2_dxlayout_Zpr_preservebind_cs65", defines, debug, comp))
+		if (!CompileStageFileToSpirvCache(m_VertPath, "comp", defines, debug, comp))
 		{
 			SS_CORE_ERROR("VulkanShader: failed to compile compute shader {}", m_VertPath);
 			return;
