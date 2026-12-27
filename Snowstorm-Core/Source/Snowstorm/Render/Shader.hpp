@@ -133,6 +133,9 @@ namespace Snowstorm
 	class ShaderLibrary final : public Service
 	{
 	public:
+		// Logs how many stages the cooked store, the user cache and dxc each answered.
+		~ShaderLibrary() override;
+
 		// `features` are the CALL SITE's permutation defines, distinct from the device-capability axes
 		// (SS_RAYTRACING / SS_FP16) the backend folds in on top. They are part of the library key, so two
 		// consumers of one file can hold different variants at the same time, and each set is immutable for

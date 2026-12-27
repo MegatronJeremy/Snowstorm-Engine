@@ -8,6 +8,7 @@
 #include "Snowstorm/Core/Application.hpp"
 #include "Snowstorm/Core/JobSystem.hpp"
 #include "Snowstorm/Core/Log.hpp"
+#include "Snowstorm/Render/ShaderResolve.hpp"
 
 #include "RendererAPI.hpp"
 
@@ -152,6 +153,12 @@ namespace Snowstorm
 			const auto t = std::filesystem::last_write_time(ResolveShaderSource(path), ec);
 			return ec ? std::filesystem::file_time_type{} : t;
 		}
+	}
+
+	ShaderLibrary::~ShaderLibrary()
+	{
+		SS_CORE_INFO("Shader stages: {} cooked, {} cached, {} compiled by dxc", g_ShaderResolveStats.cookedHits.load(),
+		             g_ShaderResolveStats.cacheHits.load(), g_ShaderResolveStats.dxcCompiles.load());
 	}
 
 	Ref<Shader> ShaderLibrary::Load(const std::string& filepath, ShaderDefines features)
