@@ -75,7 +75,8 @@ cook path, and needs a generous `--timeout`.
 neither notices a broken exact-string expectation: `PerfBenchTests` asserts the JSON the benchmark
 writes, character for character. Run `ctest --test-dir build -C Debug --output-on-failure` (or the
 `Snowstorm-Tests` target) before pushing any change to a serialization or report format, since CI
-runs it and a green smoke run says nothing about it.
+runs it and a green smoke run says nothing about it. The suite is one CTest entry, so each test case prints
+`[test] <name>` to stderr as it starts: after a hang, the last such line names the test.
 
 ## Scene capture gate (does it LOOK right)
 
