@@ -120,8 +120,8 @@ namespace Snowstorm
 			return;
 		}
 
-		// The signal this instance denoises picks the permutation: AO is the only consumer passing
-		// hitDistPhi > 0, shadows the only one passing penumbraScale > 0.
+		// The signal this instance denoises picks the permutation: AO and reflections may pass hitDistPhi > 0,
+		// only shadows pass penumbraScale > 0 and they pass hitDistPhi 0, so the two never combine.
 		uint32_t features = 0;
 		if (hitDistPhi > 0.0f)
 		{

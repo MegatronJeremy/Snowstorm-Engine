@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Snowstorm/Assets/MeshCache.hpp"
+#include "Snowstorm/Utility/Hash.hpp"
 
 #include <chrono>
 #include <cstring>
@@ -13,10 +14,10 @@ using namespace Snowstorm;
 
 namespace
 {
-	// Header layout the blob starts with: u32 magic, u32 version, u64 write time, u64 hash, u64 vertex count, u64 index count.
+	// Header layout the blob starts with: u32 magic, u32 version, u64 source hash, u64 vertex count, u64 index count.
 	constexpr size_t kVersionOffset = 4;
-	constexpr size_t kVertexCountOffset = 24;
-	constexpr size_t kHeaderSize = 40;
+	constexpr size_t kVertexCountOffset = 16;
+	constexpr size_t kHeaderSize = 32;
 
 	struct TempDir
 	{
@@ -71,24 +72,28 @@ namespace
 		out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
 	}
 
+	std::filesystem::path BlobPath(const TempDir& dir, const std::filesystem::path& source, const int submesh)
+	{
+		return MeshCacheIO::GetCachePathIn(dir.Path, HashFileContents(source), submesh);
+	}
+
 	// Saves MakeMesh() for a fresh source file and returns the blob path.
-	std::filesystem::path SaveFixture(const TempDir& dir, const AssetHandle handle, std::filesystem::path& source)
+	std::filesystem::path SaveFixture(const TempDir& dir, std::filesystem::path& source)
 	{
 		source = dir.Path / "cube.obj";
 		WriteSource(source, "v 0 0 0\n");
-		REQUIRE(MeshCacheIO::SaveTo(dir.Path, handle, source, MakeMesh()));
-		return MeshCacheIO::GetCachePathIn(dir.Path, handle);
+		REQUIRE(MeshCacheIO::SaveTo(dir.Path, source, 0, MakeMesh()));
+		return BlobPath(dir, source, 0);
 	}
 }
 
 TEST_CASE("MeshCache SaveTo then LoadFrom returns identical vertex and index data", "[meshcache]")
 {
 	TempDir dir("ss_meshcache_roundtrip");
-	const AssetHandle h(0x1234abcdULL);
 	std::filesystem::path source;
-	SaveFixture(dir, h, source);
+	SaveFixture(dir, source);
 
-	const auto out = MeshCacheIO::LoadFrom(dir.Path, h, source);
+	const auto out = MeshCacheIO::LoadFrom(dir.Path, source, 0);
 	const CookedMesh in = MakeMesh();
 
 	REQUIRE(out.has_value());
@@ -101,19 +106,18 @@ TEST_CASE("MeshCache SaveTo creates missing directories and leaves no temp file"
 {
 	TempDir dir("ss_meshcache_mkdir");
 	const auto nested = dir.Path / "a" / "b";
-	const AssetHandle h(77);
 	const auto source = dir.Path / "m.obj";
 	WriteSource(source, "x");
 
-	REQUIRE(MeshCacheIO::SaveTo(nested, h, source, MakeMesh()));
-	CHECK(std::filesystem::exists(MeshCacheIO::GetCachePathIn(nested, h)));
-	CHECK_FALSE(std::filesystem::exists(MeshCacheIO::GetCachePathIn(nested, h).string() + ".tmp"));
+	REQUIRE(MeshCacheIO::SaveTo(nested, source, 0, MakeMesh()));
+	// The temp file has a per-call name, so the blob must be the only entry.
+	CHECK(std::distance(std::filesystem::directory_iterator(nested), std::filesystem::directory_iterator{}) == 1);
+	CHECK(std::filesystem::exists(MeshCacheIO::GetCachePathIn(nested, HashFileContents(source), 0)));
 }
 
 TEST_CASE("MeshCache SaveTo refuses an empty mesh and writes nothing", "[meshcache]")
 {
 	TempDir dir("ss_meshcache_empty");
-	const AssetHandle h(3);
 	const auto source = dir.Path / "m.obj";
 	WriteSource(source, "x");
 
@@ -122,23 +126,25 @@ TEST_CASE("MeshCache SaveTo refuses an empty mesh and writes nothing", "[meshcac
 	CookedMesh noVertices = MakeMesh();
 	noVertices.Vertices.clear();
 
-	CHECK_FALSE(MeshCacheIO::SaveTo(dir.Path, h, source, noIndices));
-	CHECK_FALSE(MeshCacheIO::SaveTo(dir.Path, h, source, noVertices));
-	CHECK_FALSE(std::filesystem::exists(MeshCacheIO::GetCachePathIn(dir.Path, h)));
+	CHECK_FALSE(MeshCacheIO::SaveTo(dir.Path, source, 0, noIndices));
+	CHECK_FALSE(MeshCacheIO::SaveTo(dir.Path, source, 0, noVertices));
+	CHECK_FALSE(std::filesystem::exists(BlobPath(dir, source, 0)));
 }
 
-TEST_CASE("MeshCache LoadFrom is a miss for a handle never saved", "[meshcache]")
+TEST_CASE("MeshCache LoadFrom is a miss for a source never saved", "[meshcache]")
 {
 	TempDir dir("ss_meshcache_missing");
-	CHECK_FALSE(MeshCacheIO::LoadFrom(dir.Path, AssetHandle(9), dir.Path / "none.obj").has_value());
+	const auto source = dir.Path / "m.obj";
+	WriteSource(source, "x");
+	CHECK_FALSE(MeshCacheIO::LoadFrom(dir.Path, source, 0).has_value());
+	CHECK_FALSE(MeshCacheIO::LoadFrom(dir.Path, dir.Path / "none.obj", 0).has_value());
 }
 
 TEST_CASE("MeshCache LoadFrom rejects a truncated blob", "[meshcache]")
 {
 	TempDir dir("ss_meshcache_truncated");
-	const AssetHandle h(11);
 	std::filesystem::path source;
-	const auto blob = SaveFixture(dir, h, source);
+	const auto blob = SaveFixture(dir, source);
 	const std::string bytes = ReadAll(blob);
 	REQUIRE(bytes.size() > kHeaderSize);
 
@@ -159,15 +165,14 @@ TEST_CASE("MeshCache LoadFrom rejects a truncated blob", "[meshcache]")
 		WriteAll(blob, "");
 	}
 
-	CHECK_FALSE(MeshCacheIO::LoadFrom(dir.Path, h, source).has_value());
+	CHECK_FALSE(MeshCacheIO::LoadFrom(dir.Path, source, 0).has_value());
 }
 
 TEST_CASE("MeshCache LoadFrom rejects a wrong magic or version", "[meshcache]")
 {
 	TempDir dir("ss_meshcache_header");
-	const AssetHandle h(12);
 	std::filesystem::path source;
-	const auto blob = SaveFixture(dir, h, source);
+	const auto blob = SaveFixture(dir, source);
 	std::string bytes = ReadAll(blob);
 
 	SECTION("magic")
@@ -180,15 +185,14 @@ TEST_CASE("MeshCache LoadFrom rejects a wrong magic or version", "[meshcache]")
 	}
 
 	WriteAll(blob, bytes);
-	CHECK_FALSE(MeshCacheIO::LoadFrom(dir.Path, h, source).has_value());
+	CHECK_FALSE(MeshCacheIO::LoadFrom(dir.Path, source, 0).has_value());
 }
 
 TEST_CASE("MeshCache LoadFrom rejects a size field that disagrees with the payload", "[meshcache]")
 {
 	TempDir dir("ss_meshcache_sizefield");
-	const AssetHandle h(13);
 	std::filesystem::path source;
-	const auto blob = SaveFixture(dir, h, source);
+	const auto blob = SaveFixture(dir, source);
 	std::string bytes = ReadAll(blob);
 
 	SECTION("vertex count larger than the payload")
@@ -208,36 +212,44 @@ TEST_CASE("MeshCache LoadFrom rejects a size field that disagrees with the paylo
 	}
 
 	WriteAll(blob, bytes);
-	CHECK_FALSE(MeshCacheIO::LoadFrom(dir.Path, h, source).has_value());
+	CHECK_FALSE(MeshCacheIO::LoadFrom(dir.Path, source, 0).has_value());
 }
 
 TEST_CASE("MeshCache LoadFrom is a miss once the source content changes", "[meshcache]")
 {
 	TempDir dir("ss_meshcache_stale");
-	const AssetHandle h(14);
 	std::filesystem::path source;
-	SaveFixture(dir, h, source);
-	REQUIRE(MeshCacheIO::LoadFrom(dir.Path, h, source).has_value());
+	SaveFixture(dir, source);
+	REQUIRE(MeshCacheIO::LoadFrom(dir.Path, source, 0).has_value());
 
 	// Different length and content, and the mtime pushed forward so the cheap gate cannot pass it.
 	WriteSource(source, "v 1 2 3\nv 4 5 6\n");
 	std::filesystem::last_write_time(source, std::filesystem::last_write_time(source) + std::chrono::hours(1));
 
-	CHECK_FALSE(MeshCacheIO::LoadFrom(dir.Path, h, source).has_value());
+	CHECK_FALSE(MeshCacheIO::LoadFrom(dir.Path, source, 0).has_value());
 }
 
-TEST_CASE("MeshCache Save overwrites an earlier blob for the same handle", "[meshcache]")
+TEST_CASE("MeshCache Save overwrites an earlier blob for the same source and submesh", "[meshcache]")
 {
 	TempDir dir("ss_meshcache_overwrite");
-	const AssetHandle h(15);
 	std::filesystem::path source;
-	SaveFixture(dir, h, source);
+	SaveFixture(dir, source);
 
 	CookedMesh second = MakeMesh();
 	second.Indices = {0, 1, 2};
-	REQUIRE(MeshCacheIO::SaveTo(dir.Path, h, source, second));
+	REQUIRE(MeshCacheIO::SaveTo(dir.Path, source, 0, second));
 
-	const auto out = MeshCacheIO::LoadFrom(dir.Path, h, source);
+	const auto out = MeshCacheIO::LoadFrom(dir.Path, source, 0);
 	REQUIRE(out.has_value());
 	CHECK(out->Indices == second.Indices);
+}
+
+TEST_CASE("MeshCache keeps one blob per submesh of a source", "[meshcache]")
+{
+	TempDir dir("ss_meshcache_submesh");
+	std::filesystem::path source;
+	SaveFixture(dir, source);
+
+	CHECK_FALSE(MeshCacheIO::LoadFrom(dir.Path, source, 1).has_value());
+	CHECK_FALSE(MeshCacheIO::LoadFrom(dir.Path, source, -1).has_value());
 }
