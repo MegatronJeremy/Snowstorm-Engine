@@ -789,6 +789,11 @@
       "Handle": "12465655103903380530",
       "Path": "/Game/textures/Checkerboard.png",
       "Type": "Texture"
+    },
+    {
+      "Handle": "9137420660815534021",
+      "Path": "/Game/textures/PixelArt64.png",
+      "Type": "Texture"
     }
   ]
 }
