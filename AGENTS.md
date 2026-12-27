@@ -163,7 +163,7 @@ the commit, or move the reference machine deliberately.
 
 ## Reference closure
 
-`Assets/ReferenceClosure.hpp` computes what a set of scenes reaches (#354): meshes, materials, textures with the role they cook as, audio and fragment shaders. A handle is any decimal string in the scene JSON that the registry knows, so a new component with an asset handle needs no table edit. `ComputeProjectClosure(assetDir, registryFile, scenes, closure)` runs it over a project on disk with no device and no active `Project` (`/Game/x` resolves to `<assetDir>/x`). A scene or material that cannot be read, or a material naming an unregistered texture, lands in `Unresolved`. `FormatClosureReport` prints a sorted, diffable listing. `ReferenceClosureTests` pin Sandbox's Sponza closure (25 meshes, 25 materials). `AssetCook --list --project <file.ssproj> [--scene <path>]...` (`Tools/AssetCook`, built with the engine) prints that listing for the project's `StartScene` or the given scenes, and exits 1 on anything unresolved. The CTest `assetcook_list_sponza` pins Sponza's counts. The CPU producers and the stage step are not built. Built and run only by CI.
+`Assets/ReferenceClosure.hpp` computes what a set of scenes reaches (#354): meshes, materials, textures with the role they cook as, audio and fragment shaders. A handle is any decimal string in the scene JSON that the registry knows, so a new component with an asset handle needs no table edit. `ComputeProjectClosure(assetDir, registryFile, scenes, closure)` runs it over a project on disk with no device and no active `Project` (`/Game/x` resolves to `<assetDir>/x`). A scene or material that cannot be read, or a material naming an unregistered texture, lands in `Unresolved`. `FormatClosureReport` prints a sorted, diffable listing. `ReferenceClosureTests` pin Sandbox's Sponza closure (25 meshes, 25 materials). `AssetCook --list --project <file.ssproj> [--scene <path>]...` (`Tools/AssetCook`, built with the engine) prints that listing for the project's `StartScene` or the given scenes, and exits 1 on anything unresolved. The CTest `assetcook_list_sponza` pins Sponza's counts. `AssetCook --out <cacheRoot>` (same `--project`/`--scene`) cooks shaders into `<cacheRoot>/shaders` with the runtime's own file names and stamps, since both call `CompileStageFileToSpirvCache` (`Render/ShaderCache`). It always fills the cache, whether or not a cooked store (Render README) holds the stage. `PlanShaderCook` lists every `Engine/Shaders/*.hlsl` and the closure's material shaders, times their `Scripts/shader-permutations.txt` features (`store` lines included), times RT on/off and fp16 on/off. It does not cook non-default `render.wg.*`, `render.shaders.debug` or `render.shaders.opt` variants. CTest `assetcook_shaders_sponza` runs it for Sandbox. The mesh and texture producers and the stage step are not built. Built and run only by CI.
 
 ## Staging a runnable build
 
@@ -400,7 +400,7 @@ Keep those two in sync when adding a dependency.
 ## Git hygiene
 
 Work on a branch, merge through a pull request. See the branch/PR rule under Agent collaboration.
-`.gitignore` excludes everything generated: `build/`, `vcpkg/`, `.vs/`, `Engine/cache`, the local
+`.gitignore` excludes everything generated: `build/`, `vcpkg/`, `.vs/`, `Engine/cache`, `Engine/cooked`, the local
 config files (`Projects/*/Saved/`, `SnowstormConfig.cfg`, `SnowstormStartup.cfg`), captures and weights (`Dataset/`,
 `*.npy`, `*.ssnn`), downloaded tooling (`Tools/rga/`, `Tools/rdts/`), the PT reference cache
 (`Scripts/.quality-ref-cache/`), and all solution/project files (`*.sln`, `*.vcxproj*`, `*.cmake`,
@@ -465,8 +465,13 @@ Worked example, the **asset pipeline** (the engine's biggest deliberate simplifi
 - **What Snowstorm does instead, deliberately:** `Import` adds a `handle → path` row to a JSON registry,
   where the path is a mounted name (`/Game/...`) rather than wherever the file sat on the authoring
   machine. There IS a cook step now: meshes, textures, shaders and IBL cook to artifacts under
-  `Engine/cache`, keyed on a **content hash** (mtime is only a cheap gate), driven by `--cook.assets` or
-  *File > Cook Assets*. What is still missing is the `.meta` sidecar, hot-reload, async streaming, and a
+  `Engine/cache`, named by a **content hash** of the source and every cook input (`DerivedDataKey`, the
+  Unreal DDC model), driven by `--cook.assets` or *File > Cook Assets*. Two versions of one asset are two
+  entries, never one overwritten file. A `.gltf`'s external
+  `.bin` is not hashed, so editing only the `.bin` still hits the old mesh and two `.gltf` files with identical
+  text share one entry. `SourceHashIndex` (`Engine/cache/source-index.json`, per checkout,
+  like git's index) maps a source's size and mtime to its hash, so a hit reads only the blob. A changed
+  stamp rehashes, and unchanged bytes still hit. What is still missing is the `.meta` sidecar, hot-reload, async streaming, and a
   GUID separate from the path. The honest upgrade path from here: `.meta` sidecars (which is also what
   would let a texture's compression role be overridden per asset rather than derived from material
   slots) → a file watcher → async streaming. Treat `AssetRegistry` / `AssetManagerSingleton` as the seam

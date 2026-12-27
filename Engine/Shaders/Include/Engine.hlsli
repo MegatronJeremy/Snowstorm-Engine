@@ -275,8 +275,9 @@ cbuffer FrameCB : register(b0, space0)
 	float4 CascadeViewDepthRow;
 	uint CascadeCount;
 	uint CascadeAtlasIndex;
+	float CascadeFadeStart; // view depth where shadows start fading out towards the last split
 	uint _CascadePad0;
-	uint _CascadePad1;
+	float4 CascadeBlendStart; // view depth where cascade i starts blending into i + 1 (== split: no band)
 };
 
 // --- SPACE 1: Material Data ---

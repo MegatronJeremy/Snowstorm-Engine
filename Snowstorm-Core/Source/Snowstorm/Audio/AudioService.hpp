@@ -23,8 +23,18 @@ namespace Snowstorm
 	class AudioService final : public Service
 	{
 	public:
-		AudioService();
+		enum class Output : uint8_t
+		{
+			Device,  // the default playback device
+			Offline, // no device: the mix advances only through RenderOffline (tests, headless)
+		};
+
+		explicit AudioService(Output output = Output::Device);
 		~AudioService() override;
+
+		// Pulls `frameCount` frames of the mix as interleaved stereo float at GetSampleRate(). Offline
+		// output only: with a device the callback thread owns the mixer, so this does nothing.
+		void RenderOffline(float* frames, uint32_t frameCount);
 
 		// Picks up a live edit to audio.volume (the editor's CVar panel), matching how the rendering CVars
 		// behave: change it and hear it, without a relaunch.
@@ -44,8 +54,12 @@ namespace Snowstorm
 		using InstanceId = uint64_t;
 		static constexpr InstanceId NullInstance = 0;
 
-		// Decode `path` and get a stoppable, re-startable instance back. Returns NullInstance if the
-		// device is unavailable or the file cannot be decoded (reported once, not per frame).
+		// Open `path` and get a stoppable, re-startable instance back. Returns NullInstance if the
+		// device is unavailable or the file cannot be opened (reported once, not per frame).
+		//
+		// The samples are decoded on miniaudio's job thread, and every call below is valid meanwhile: a
+		// voice played before its first samples exist is silent, then starts from the beginning.
+		// Destroying the voice that started a decode, before it ends, waits for the job thread to reach the request.
 		//
 		// The caller owns the lifetime and must DestroyInstance it: an emitter is expected to outlive
 		// individual plays, so nothing is reclaimed automatically.
@@ -149,6 +163,7 @@ namespace Snowstorm
 		// type lives behind this.
 		struct Impl;
 		Scope<Impl> m_Impl;
+		bool m_Offline = false;
 
 		float m_MasterVolume = 1.0f;
 
