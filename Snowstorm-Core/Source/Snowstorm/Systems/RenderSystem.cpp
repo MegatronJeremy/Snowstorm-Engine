@@ -427,10 +427,9 @@ namespace Snowstorm
 		// is appended as the graph's first passes (compute), so its dispatches run before the mesh pass that
 		// samples the maps; the graph inserts the Storage/Sampled transitions from the passes' declarations.
 		//
-		// One-time resource creation registers descriptors (RegisterCube / SetTexture), which updates the
-		// bindless set. When IBL is toggled on at runtime, prior frames are still in flight reading that set;
-		// updating it under them corrupts state and crashes. Drain the GPU first so the one-time creation
-		// happens with nothing in flight. Only a stall on the single frame the bake runs (no-ops after).
+		// The first bake creates the output textures and drains the GPU for it, since IBL toggled on at runtime
+		// finds prior frames in flight. A re-bake does not drain: it writes the unpublished output set
+		// (IBLOutputRing), and the views it registers take new or quarantined slots of the update-after-bind set.
 		// Re-bake IBL when the environment changes. The maps are convolved from the sky, so a bake done
 		// against a stale environment (notably the empty/default world that renders on the first frame,
 		// before the deferred startup scene loads) leaves ambient frozen at that state: black ambient for
@@ -448,7 +447,10 @@ namespace Snowstorm
 		const IBLSunKey sunNow = MakeIBLSunKey(renderer.GetLights());
 		const bool sunMoved = m_BakedSun && SunNeedsRebake(*m_BakedSun, sunNow, CVars::IBLSunQuantumDeg.Get(), 0.05f);
 
-		if (m_IBLBakePass.IsBaked() && (!m_BakedEnvironment || *m_BakedEnvironment != env || sunMoved))
+		// While the unpublished set is still in flight the change is left for a later frame, so the current
+		// maps stay published instead of dropping to analytic ambient.
+		if (m_IBLBakePass.IsBaked() && m_IBLBakePass.CanRebake() &&
+		    (!m_BakedEnvironment || *m_BakedEnvironment != env || sunMoved))
 		{
 			m_IBLRebakePending = true;
 			m_IBLRebakeSunTriggered = sunMoved && m_BakedEnvironment && *m_BakedEnvironment == env;
@@ -458,19 +460,23 @@ namespace Snowstorm
 
 		if (CVars::IBL.Get() && haveRealEnvironment && !m_IBLBakePass.IsBaked())
 		{
-			const auto stallStart = std::chrono::steady_clock::now();
-			Renderer::WaitIdle();
-			const double stallMs =
-			    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - stallStart).count();
-			if (m_IBLRebakePending)
+			if (m_IBLBakePass.NeedsDrain())
 			{
-				m_IBLRebakes.Record(stallMs, m_IBLRebakeSunTriggered);
-				SS_CORE_INFO("IBL re-bake #{} ({}, sun moved {:.2f} deg): WaitIdle stall {:.2f} ms (mean {:.2f}, max {:.2f}, {} sun-triggered)",
-				             m_IBLRebakes.Count, m_IBLRebakeSunTriggered ? "sun" : "environment", m_IBLRebakeSunDeg, stallMs,
-				             m_IBLRebakes.MeanStallMs(), m_IBLRebakes.MaxStallMs, m_IBLRebakes.SunTriggered);
+				Renderer::WaitIdle();
+			}
+			const auto cpuStart = std::chrono::steady_clock::now();
+			m_IBLBakePass.AddBakePasses(fc.Graph, renderer.GetLights(), env);
+			// A miss whose bake shaders are still compiling records nothing, so the re-bake stays pending.
+			if (m_IBLRebakePending && m_IBLBakePass.IsBaked())
+			{
+				const double cpuMs =
+				    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - cpuStart).count();
+				m_IBLRebakes.Record(cpuMs, m_IBLRebakeSunTriggered);
+				SS_CORE_INFO("IBL re-bake #{} ({}, sun moved {:.2f} deg): CPU {:.2f} ms (mean {:.2f}, max {:.2f}, {} sun-triggered)",
+				             m_IBLRebakes.Count, m_IBLRebakeSunTriggered ? "sun" : "environment", m_IBLRebakeSunDeg, cpuMs,
+				             m_IBLRebakes.MeanCpuMs(), m_IBLRebakes.MaxCpuMs, m_IBLRebakes.SunTriggered);
 				m_IBLRebakePending = false;
 			}
-			m_IBLBakePass.AddBakePasses(fc.Graph, renderer.GetLights(), env);
 			m_BakedEnvironment = env;
 			m_BakedSun = sunNow;
 		}
@@ -483,8 +489,9 @@ namespace Snowstorm
 
 		// Push the baked IBL indices into the renderer's FrameCB assembly, but only while IBL is enabled.
 		// Toggling off writes zeros, so DefaultLit falls back to the analytic ambient (the maps stay baked,
-		// ready to re-enable without another bake). Mirrors the SetShadowData hand-off.
-		if (CVars::IBL.Get() && m_IBLBakePass.IsBaked())
+		// ready to re-enable without another bake). A pending re-bake keeps the published maps in use, but a
+		// disabled sky never re-bakes, so it gets zeros too. Mirrors the SetShadowData hand-off.
+		if (CVars::IBL.Get() && haveRealEnvironment && m_IBLBakePass.HasPublishedMaps())
 		{
 			renderer.SetIBLData(m_IBLBakePass.IrradianceIndex(),
 			                    m_IBLBakePass.PrefilteredIndex(),
@@ -855,7 +862,7 @@ namespace Snowstorm
 	                                  const uint32_t shadowTextureIndex, const uint32_t shadowSpecTextureIndex)
 	{
 		std::vector<RenderGraph::ResourceAccess> meshReads;
-		if (CVars::IBL.Get() && m_IBLBakePass.IsBaked())
+		if (CVars::IBL.Get() && m_IBLBakePass.HasPublishedMaps())
 		{
 			meshReads = {{m_IBLBakePass.IrradianceCube(), RenderGraph::AccessState::Sampled},
 			             {m_IBLBakePass.PrefilteredCube(), RenderGraph::AccessState::Sampled},
