@@ -69,6 +69,7 @@ file(GLOB_RECURSE SS_STAGE_INPUTS CONFIGURE_DEPENDS
     "${SS_ENGINE_SOURCE_DIR}/Engine/Shaders/*"
     "${SS_ENGINE_SOURCE_DIR}/Engine/Fonts/*"
     "${SS_ENGINE_SOURCE_DIR}/Engine/Icons/*"
+    "${SS_ENGINE_SOURCE_DIR}/Engine/cooked/*"
 )
 
 add_custom_command(
@@ -79,6 +80,8 @@ add_custom_command(
             "${SS_ENGINE_SOURCE_DIR}/Engine/Fonts" "${SS_STAGE_DIR}/Engine/Fonts"
     COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
             "${SS_ENGINE_SOURCE_DIR}/Engine/Icons" "${SS_STAGE_DIR}/Engine/Icons"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
+            "${SS_ENGINE_SOURCE_DIR}/Engine/cooked" "${SS_STAGE_DIR}/Engine/cooked"
     # dxc is needed only to COMPILE a shader, so a stage shipping a warm cache does not need it. Staged
     # anyway because the shader cache is keyed on source content, and a stage built here may still meet
     # a cold shader elsewhere.
@@ -101,6 +104,8 @@ add_custom_command(
     VERBATIM
 )
 
+# copy_directory fails on a missing source, and the store exists only after cook-shaders.py --store.
+file(MAKE_DIRECTORY "${SS_ENGINE_SOURCE_DIR}/Engine/cooked/shaders")
 foreach(SS_CACHE_KIND shaders mesh texture ibl)
     file(MAKE_DIRECTORY "${SS_ENGINE_SOURCE_DIR}/Engine/cache/${SS_CACHE_KIND}")
 endforeach()
