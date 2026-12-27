@@ -29,6 +29,7 @@ read. Both rules are `Render/FrameSlotRing.hpp`, tested in `FrameSlotRingTests`.
 All of these are `ReadOnly` (startup-only) and default to today's behaviour. `Scripts/speed-tune.py` searches them through `SS_*` env. None has run on a GPU.
 
 - `render.shaders.opt` (default -1): dxc `-O0..-O3`, and -1 passes no flag (dxc's own -O3). Keyed into the `.spv` cache only when set, so default cache entries stay valid. `Scripts/cook-shaders.py --opt N` mirrors it so an RGA run can see the same SPIR-V. Ignored under `render.shaders.debug`.
+- Cooked shader store: `py Scripts/cook-shaders.py --store` writes `Engine/cooked/shaders` (content-named blobs plus `shaders.manifest.json`). A stage resolves from the store, then `Engine/cache/shaders`, then dxc. With the HLSL present an entry answers only if its key matches the current text, headers, defines and opt level (and the store's dxc matches `Tools/dxc`), so an edited shader is recompiled. Without the HLSL the entry is trusted by source, stage and defines, and dxc is not needed. A define a call site adds needs a line in `Scripts/shader-permutations.txt` for every stage it reaches: `render.shaders.cooked.strict` logs an `[error]` for each request the store should answer and misses, and the exit log counts stages per origin. Debug (`-Od`), non-default workgroup sizes and project shaders are not cooked, so `strict` does not report them. The `stage` target copies the store.
 - `render.fp16` (default on): off forces the fp32 path (no `SS_FP16`, fp32 neural weights) on fp16-capable devices. Gated in `VulkanRendererAPI::IsFloat16Supported`, so the permutation and the weight packing cannot disagree. `cook-shaders.py --no-fp16` mirrors it.
 - `render.as.prefer_fast_build` (default off): BLAS and TLAS build with `PREFER_FAST_BUILD` instead of `PREFER_FAST_TRACE`.
 - `render.as.compaction` (default off): BLAS builds add `ALLOW_COMPACTION`, read the compacted size back and copy into a smaller allocation when it is strictly smaller (`ShouldCompactAs`). One extra synchronous submit per BLAS. The TLAS is not compacted. The flag and decision rules are `Render/AccelerationStructureBuild.hpp`, tested in `AccelerationStructureBuildTests`.
@@ -204,6 +205,10 @@ sRGB level, never block-compressed, so the compress setting never re-cooks a spr
 and the view sits in its own cache, so a texture used by a sprite and a material keeps both cooks and both GPU images.
 With one level, a sprite drawn much smaller than its texture aliases. Mips and compression per asset wait for `.meta`.
 `cook.assets` walks the registry, which cannot know scene usage, so sprite variants cook on first use.
+
+A texture whose material slots disagree is `TextureRole::Unknown`, so its sRGB and linear views cook different mip chains:
+the linear one is `<handle>.linear.sstex`. Each `TextureCacheIO::Save` writes a temp file private to its process and thread
+before renaming, since both cooks can run at once.
 
 The editor's Scene view takes the scene's Primary camera's render path and background on open (#341). A Canvas2D scene also
 opens the **2D Scene view** (Unity's Scene-view 2D toggle, Godot's 2D editor): `CameraControllerRuntimeComponent::View2D` on the
