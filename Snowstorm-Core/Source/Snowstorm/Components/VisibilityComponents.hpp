@@ -17,7 +17,7 @@ namespace Snowstorm
 	// On renderables (meshes, lights, etc.)
 	struct VisibilityComponent
 	{
-		VisibilityMask Mask = Visibility::Scene; // default: editor scene visible
+		VisibilityMask Mask = Visibility::Scene | Visibility::Game;
 	};
 
 	// On cameras (what they render)

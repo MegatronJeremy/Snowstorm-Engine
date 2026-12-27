@@ -1,6 +1,5 @@
-﻿#pragma once
+#pragma once
 
-#include "Snowstorm/Assets/AssetTypes.hpp"
 #include "Snowstorm/Math/Bounds.hpp"
 
 #include <filesystem>
@@ -8,30 +7,23 @@
 
 namespace Snowstorm
 {
-	struct MeshMetaCache
-	{
-		static constexpr uint32_t Version = 1;
-
-		AssetHandle Handle{};
-		std::filesystem::path SourcePath;
-		uint64_t SourceWriteTime = 0; // epoch-ish, stable as uint64 in json
-		MeshBounds Bounds{};
-	};
-
+	// A mesh's bounds, cached so culling has them before the geometry streams in.
 	class MeshMetaCacheIO
 	{
 	public:
-		static std::filesystem::path GetCachePath(AssetHandle handle);
+		// Engine/cache/mesh/<DerivedDataKey>.json over the source bytes and the submesh (-1 = whole file).
+		static std::filesystem::path GetCachePath(uint64_t sourceHash, int submeshIndex);
 
-		// The same file layout under an arbitrary directory (the engine cache by default).
-		static std::filesystem::path GetCachePathIn(const std::filesystem::path& dir, AssetHandle handle);
-		static std::optional<MeshMetaCache> LoadFrom(const std::filesystem::path& dir, AssetHandle handle);
-		static bool SaveTo(const std::filesystem::path& dir, const MeshMetaCache& meta);
+		static std::optional<MeshBounds> Load(const std::filesystem::path& sourcePath, int submeshIndex);
 
-		// Loads cache file; returns nullopt if missing/invalid
-		static std::optional<MeshMetaCache> Load(AssetHandle handle);
+		// Returns false on failure; the next load then recomputes.
+		static bool Save(const std::filesystem::path& sourcePath, int submeshIndex, const MeshBounds& bounds);
 
-		// Save cache (creates directories). Returns false on failure.
-		static bool Save(const MeshMetaCache& meta);
+		// Same as Load/Save against an explicit cache directory (the tests' seam).
+		static std::filesystem::path GetCachePathIn(const std::filesystem::path& dir, uint64_t sourceHash, int submeshIndex);
+		static std::optional<MeshBounds> LoadFrom(const std::filesystem::path& dir, const std::filesystem::path& sourcePath,
+		                                          int submeshIndex);
+		static bool SaveTo(const std::filesystem::path& dir, const std::filesystem::path& sourcePath, int submeshIndex,
+		                   const MeshBounds& bounds);
 	};
 }

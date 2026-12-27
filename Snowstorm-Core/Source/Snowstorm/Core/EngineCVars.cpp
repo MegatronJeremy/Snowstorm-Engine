@@ -253,9 +253,11 @@ namespace Snowstorm::CVars
 	CVar<bool> ShadowCascadeFit{"render.shadow.cascades.fit", false, "Compute the per-frame sun cascade fit (CascadeMath) for the primary directional. Consumed by render.shadow.cascades.render (#58)."};
 	CVar<bool> ShadowCascadeRender{"render.shadow.cascades.render", false, "Render the sun cascade fit into a 2x2 cascade atlas (needs render.shadow.cascades.fit). Lighting is unchanged unless render.shadow.cascades.shade samples it; the cost is one depth pass per cascade (#58)."};
 	CVar<bool> TransparentPass{"render.transparent", false, "EXPERIMENTAL (#82). Draw Blend-mode materials in a sorted back-to-front pass after the sky (depth test on, depth write off, no screen-space GI/AO/reflection/sun-shadow inputs), and leave them out of the camera depth prepass, DepthNormal and velocity passes. Off: Blend materials render as opaque.", CVarFlags::Persist};
-	CVar<bool> ShadowCascadeShade{"render.shadow.cascades.shade", false, "DefaultLit shades the sun from the cascade atlas instead of the single sun map (needs render.shadow.cascades.render). Hard cascade selection, no blend band or distance fade; fragments past the last split are unshadowed (#58)."};
+	CVar<bool> ShadowCascadeShade{"render.shadow.cascades.shade", false, "DefaultLit shades the sun from the cascade atlas instead of the single sun map (needs render.shadow.cascades.render). Fragments past the last split are unshadowed. See .blend and .fade (#58)."};
 	CVar<int> ShadowCascadeCount{"render.shadow.cascades.count", 4, "Cascade count for the sun cascade fit, clamped to 1..4."};
 	CVar<float> ShadowCascadeLambda{"render.shadow.cascades.lambda", 0.7f, "Split blend for the sun cascade fit: 0 uniform, 1 logarithmic."};
+	CVar<float> ShadowCascadeBlend{"render.shadow.cascades.blend", 0.0f, "Fraction (0..1) of each sun cascade's depth range that cross-fades into the next cascade. 0 is hard selection; the band costs a second shadow lookup (#58)."};
+	CVar<float> ShadowCascadeFade{"render.shadow.cascades.fade", 0.0f, "Fraction (0..1) of the shadowed depth range, ending at the last split, over which sun cascade shadows fade out. 0 is a hard edge (#58)."};
 
 	CVar<bool> ShadowSoft{"render.shadow.soft", true, "Soft shadows: 3x3 PCF for the raster shadow map; cone-sampled penumbra for RT shadows (each shadow ray jittered within the light's size, TAA-denoised). Off = hard single tap / single ray. Needs TAA (render.aa = TAA) for a clean RT penumbra.", CVarFlags::Persist};
 
