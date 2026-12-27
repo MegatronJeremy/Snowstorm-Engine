@@ -51,18 +51,26 @@ namespace Snowstorm
 		if (!root.is_object() || !root.contains("Version") || root["Version"] != kVersion || !root.contains("Bounds") || !root["Bounds"].is_object())
 			return std::nullopt;
 
-		MeshBounds bounds{};
-		const auto& b = root["Bounds"];
-		bool ok = true;
-		ok &= b.contains("Min") && JsonToVec(b["Min"], bounds.Box.Min);
-		ok &= b.contains("Max") && JsonToVec(b["Max"], bounds.Box.Max);
-		ok &= b.contains("SphereCenter") && JsonToVec(b["SphereCenter"], bounds.Sphere.Center);
-		ok &= b.contains("SphereRadius") && b["SphereRadius"].is_number();
-		if (!ok)
-			return std::nullopt;
-		bounds.Sphere.Radius = b["SphereRadius"].get<float>();
+		// JsonToVec checks arity only, so a wrong element type throws and is a miss like any other damage.
+		try
+		{
+			MeshBounds bounds{};
+			const auto& b = root["Bounds"];
+			bool ok = true;
+			ok &= b.contains("Min") && JsonToVec(b["Min"], bounds.Box.Min);
+			ok &= b.contains("Max") && JsonToVec(b["Max"], bounds.Box.Max);
+			ok &= b.contains("SphereCenter") && JsonToVec(b["SphereCenter"], bounds.Sphere.Center);
+			ok &= b.contains("SphereRadius") && b["SphereRadius"].is_number();
+			if (!ok)
+				return std::nullopt;
+			bounds.Sphere.Radius = b["SphereRadius"].get<float>();
 
-		return bounds;
+			return bounds;
+		}
+		catch (const json::exception&)
+		{
+			return std::nullopt;
+		}
 	}
 
 	bool MeshMetaCacheIO::Save(const std::filesystem::path& sourcePath, const int submeshIndex, const MeshBounds& bounds)

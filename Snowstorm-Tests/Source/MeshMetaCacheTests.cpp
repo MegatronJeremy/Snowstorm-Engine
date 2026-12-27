@@ -134,6 +134,10 @@ TEST_CASE("MeshMetaCache Load of a damaged file is nullopt and does not throw", 
 	{
 		WriteFile(path, R"({"Version":2,"Bounds":{"Min":[0,0],"Max":[1,1,1],"SphereCenter":[0,0,0],"SphereRadius":1}})");
 	}
+	SECTION("a bounds vector element of the wrong type")
+	{
+		WriteFile(path, R"({"Version":2,"Bounds":{"Min":["a",0,0],"Max":[1,1,1],"SphereCenter":[0,0,0],"SphereRadius":1}})");
+	}
 	SECTION("a field of the wrong type")
 	{
 		WriteFile(path, R"({"Version":2,"Bounds":{"Min":[0,0,0],"Max":[1,1,1],"SphereCenter":[0,0,0],"SphereRadius":"big"}})");

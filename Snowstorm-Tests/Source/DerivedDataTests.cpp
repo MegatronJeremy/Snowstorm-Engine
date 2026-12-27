@@ -109,3 +109,49 @@ TEST_CASE("SourceHashIndex hashes content and trusts an unchanged stat", "[ddc]"
 	CHECK(index.Hash(source) == HashFileContents(source));
 	CHECK(index.Hash(source) != first);
 }
+
+TEST_CASE("SourceHashIndex persists a source with a non-ASCII name", "[ddc]")
+{
+	const TempDir dir;
+	const auto source = dir.Path / u8"za\u017Eato.txt";
+	const auto indexFile = dir.Path / "index.json";
+	WriteText(source, "hello");
+
+	SourceHashIndex index(indexFile);
+	const uint64_t first = index.Hash(source);
+	CHECK(first != 0);
+	CHECK_NOTHROW(index.Save());
+
+	// Same size and mtime, so only a persisted entry can still answer with the old hash
+	const auto stamp = std::filesystem::last_write_time(source);
+	WriteText(source, "jello");
+	std::filesystem::last_write_time(source, stamp);
+	SourceHashIndex reloaded(indexFile);
+	CHECK(reloaded.Hash(source) == first);
+}
+
+TEST_CASE("SourceHashIndex treats a damaged index file as empty", "[ddc]")
+{
+	const TempDir dir;
+	const auto source = dir.Path / "source.txt";
+	const auto indexFile = dir.Path / "index.json";
+	WriteText(source, "hello");
+
+	SECTION("not json")
+	{
+		WriteText(indexFile, "this is not json");
+	}
+	SECTION("version of the wrong type")
+	{
+		WriteText(indexFile, R"({"Version":"1","Entries":{}})");
+	}
+	SECTION("an entry with a field of the wrong type")
+	{
+		WriteText(indexFile, R"({"Version":1,"Entries":{"a":{"Size":"5","WriteTime":1,"Hash":1}}})");
+	}
+
+	SourceHashIndex index(indexFile);
+	uint64_t hash = 0;
+	CHECK_NOTHROW(hash = index.Hash(source));
+	CHECK(hash == HashFileContents(source));
+}

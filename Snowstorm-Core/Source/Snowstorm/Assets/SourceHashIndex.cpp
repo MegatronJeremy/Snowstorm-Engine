@@ -35,7 +35,9 @@ namespace Snowstorm
 			return 0;
 		}
 		const uint64_t writeTime = GetFileWriteTimeU64(source);
-		const std::string key = std::filesystem::absolute(source, ec).lexically_normal().generic_string();
+		// UTF-8 because the JSON dump throws on the ANSI code page that generic_string() returns on Windows.
+		const std::u8string utf8 = std::filesystem::absolute(source, ec).lexically_normal().generic_u8string();
+		const std::string key(utf8.begin(), utf8.end());
 
 		{
 			std::lock_guard lock(m_Mutex);
@@ -93,7 +95,7 @@ namespace Snowstorm
 			return;
 		}
 		const nlohmann::json root = nlohmann::json::parse(in, nullptr, /*allow_exceptions=*/false);
-		if (!root.is_object() || root.value("Version", 0u) != kIndexVersion || !root.contains("Entries") ||
+		if (!root.is_object() || !root.contains("Version") || root["Version"] != kIndexVersion || !root.contains("Entries") ||
 		    !root["Entries"].is_object())
 		{
 			return;
