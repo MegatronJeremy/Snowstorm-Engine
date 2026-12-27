@@ -138,6 +138,10 @@ namespace Snowstorm
 
 	VulkanBuffer::~VulkanBuffer()
 	{
+		if (m_FrameStaging)
+		{
+			CancelFrameHeadWork(this);
+		}
 		RetireVulkanObject([allocator = GetAllocator(), buffer = m_Buffer, allocation = m_Allocation]
 		                   { vmaDestroyBuffer(allocator, buffer, allocation); });
 	}
@@ -174,6 +178,20 @@ namespace Snowstorm
 	void VulkanBuffer::SetData(const void* data, const size_t size, const size_t offset)
 	{
 		SetDataInternal(data, size, offset);
+	}
+
+	void VulkanBuffer::SetDataAtFrameStart(const void* data, const size_t size)
+	{
+		SS_CORE_ASSERT(!m_HostVisible && size <= m_Size, "SetDataAtFrameStart needs a device-local buffer that fits");
+		if (!m_FrameStaging)
+		{
+			m_FrameStaging = CreateScope<VulkanBuffer>(m_Size, BufferUsage::None, nullptr, true, "FrameStartStaging");
+		}
+		m_FrameStaging->SetData(data, size);
+		QueueFrameHeadWork(this, [src = m_FrameStaging->GetHandle(), dst = m_Buffer, size](const VkCommandBuffer cmd, uint32_t)
+		                   {
+			                   const VkBufferCopy region{0, 0, size};
+			                   vkCmdCopyBuffer(cmd, src, dst, 1, &region); });
 	}
 
 	uint64_t VulkanBuffer::GetGPUAddress() const
