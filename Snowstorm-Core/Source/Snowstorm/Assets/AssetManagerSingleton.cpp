@@ -1,6 +1,7 @@
 #include "AssetManagerSingleton.hpp"
 
 #include "Snowstorm/Assets/AssetImport.hpp"
+#include "Snowstorm/Assets/ReferenceClosure.hpp"
 #include "Snowstorm/Assets/VirtualPath.hpp"
 
 #include "AssetFileTime.hpp"
@@ -22,6 +23,8 @@
 #include "Snowstorm/Render/Pipeline.hpp"
 #include "Snowstorm/Assets/MaterialAssetIO.hpp"
 #include "Snowstorm/Render/ShaderParams.hpp"
+#include <algorithm>
+#include <chrono>
 #include <format>
 #include <fstream>
 #include "Snowstorm/Utility/EnginePaths.hpp"
@@ -76,6 +79,66 @@ namespace Snowstorm
 
 			return project->GetProjectDirectory() / p;
 		}
+
+		// Where an imported model's files live: Abs for writing, Rel as the registry prefix. Copy when the
+		// source sat outside the project, so its textures must be copied in beside it.
+		struct ModelImportDestination
+		{
+			std::filesystem::path Abs;
+			std::filesystem::path Rel;
+			bool Copy = false;
+		};
+
+		// Resolves and imports one texture slot of `material`. Tries `type`, then `fallback` (for formats that
+		// store a map under a legacy slot, e.g. OBJ normal-as-HEIGHT). Embedded textures ("*0") are not yet
+		// supported, so they warn loudly rather than silently dropping the map. Returns 0 when there is none.
+		AssetHandle ImportMaterialTexture(AssetManagerSingleton& assets, const aiMaterial& material, const aiTextureType type,
+		                                  const aiTextureType fallback, const std::filesystem::path& modelPath,
+		                                  const ModelImportDestination& dest)
+		{
+			aiString texPath;
+			const bool found = (material.GetTexture(type, 0, &texPath) == AI_SUCCESS && texPath.length > 0) ||
+			                   (fallback != aiTextureType_NONE && material.GetTexture(fallback, 0, &texPath) == AI_SUCCESS && texPath.length > 0);
+			if (!found)
+			{
+				return AssetHandle{0};
+			}
+			if (texPath.C_Str()[0] == '*')
+			{
+				SS_CORE_WARN("ImportModel: embedded texture '{}' in {} not yet supported (skipped).", texPath.C_Str(), modelPath.string());
+				return AssetHandle{0};
+			}
+			const std::filesystem::path resolved = modelPath.parent_path() / texPath.C_Str();
+			if (!std::filesystem::exists(resolved))
+			{
+				return AssetHandle{0};
+			}
+
+			// Texture references are model-dir-relative in the source file, and keep that shape under the
+			// destination. A reference that escapes the model's folder ("../shared/x.png") is flattened to its
+			// filename: the .ssmat references textures by HANDLE, so only the registry path (below) must point at
+			// the copied file, not the model's internal reference.
+			std::filesystem::path relTex = std::filesystem::path(texPath.C_Str()).lexically_normal();
+			if (relTex.is_absolute() || (!relTex.empty() && relTex.begin()->string() == ".."))
+			{
+				relTex = relTex.filename();
+			}
+
+			if (dest.Copy)
+			{
+				std::error_code ec;
+				const std::filesystem::path target = dest.Abs / relTex;
+				std::filesystem::create_directories(target.parent_path(), ec);
+				std::filesystem::copy_file(resolved, target, std::filesystem::copy_options::overwrite_existing, ec);
+				if (ec)
+				{
+					SS_CORE_WARN("ImportModel: failed to copy texture '{}' into project ({}).", resolved.string(), ec.message());
+					return AssetHandle{0};
+				}
+			}
+
+			return assets.Import((dest.Rel / relTex).generic_string(), AssetType::Texture);
+		}
 	}
 
 	std::filesystem::path AssetManagerSingleton::GetAbsolutePath(const AssetHandle handle) const
@@ -98,29 +161,10 @@ namespace Snowstorm
 	{
 		m_TextureRoles.clear();
 
-		auto stamp = [this](const AssetHandle h, const TextureRole role)
-		{
-			if (h.Value() == 0)
-				return;
-			const auto [it, inserted] = m_TextureRoles.try_emplace(h.Value(), role);
-			if (!inserted && it->second != role)
-				it->second = TextureRole::Unknown;
-		};
-
-		m_Registry.Iterate([this, &stamp](const AssetMetadata& meta)
-		                   {
-			if (meta.Type != AssetType::Material)
-				return;
-
-			MaterialAsset mat;
-			if (!MaterialAssetIO::Load(ResolveAssetPath(meta.Path), mat))
-				return;
-
-			stamp(mat.AlbedoTexture, TextureRole::Albedo);
-			stamp(mat.EmissiveTexture, TextureRole::Albedo);
-			stamp(mat.NormalTexture, TextureRole::Normal);
-			stamp(mat.MetallicRoughnessTexture, TextureRole::Mask);
-			stamp(mat.AOTexture, TextureRole::Mask); });
+		const MaterialLoader load = [](const AssetMetadata& meta, MaterialAsset& out)
+		{ return MaterialAssetIO::Load(ResolveAssetPath(meta.Path), out); };
+		for (const auto& [texture, role] : ComputeRegistryTextureRoles(m_Registry, load))
+			m_TextureRoles.emplace(texture, role);
 	}
 
 	TextureRole AssetManagerSingleton::GetTextureRole(const AssetHandle handle) const
@@ -227,9 +271,7 @@ namespace Snowstorm
 		//  - source already under the project dir:   reference in place, paths made project-relative
 		//  - source outside the project:             copy model (+ same-stem sidecars like .mtl/.bin,
 		//                                            + referenced textures) into <assets>/meshes/<stem>/
-		std::filesystem::path destDirAbs = srcModelDir; // where .ssmat + copied files are written
-		std::filesystem::path destDirRel = srcModelDir; // registry prefix for all imported entries
-		bool copyIntoProject = false;
+		ModelImportDestination dest{srcModelDir, srcModelDir, false};
 
 		if (project)
 		{
@@ -242,15 +284,14 @@ namespace Snowstorm
 
 			if (insideProject)
 			{
-				destDirAbs = srcDirCanon;
-				destDirRel = rel;
+				dest = {srcDirCanon, rel, false};
 			}
 			else
 			{
-				copyIntoProject = true;
-				destDirRel = project->GetConfig().AssetDirectory / "meshes" / modelStem;
-				destDirAbs = project->GetProjectDirectory() / destDirRel;
-				std::filesystem::create_directories(destDirAbs, ec);
+				dest.Copy = true;
+				dest.Rel = project->GetConfig().AssetDirectory / "meshes" / modelStem;
+				dest.Abs = project->GetProjectDirectory() / dest.Rel;
+				std::filesystem::create_directories(dest.Abs, ec);
 
 				// The model file plus its same-stem siblings: .mtl (OBJ materials) and .bin (glTF
 				// geometry buffers) must travel with it or the copy can't be re-parsed later.
@@ -258,15 +299,15 @@ namespace Snowstorm
 				{
 					if (entry.is_regular_file(ec) && entry.path().stem() == path.stem())
 					{
-						std::filesystem::copy_file(entry.path(), destDirAbs / entry.path().filename(),
+						std::filesystem::copy_file(entry.path(), dest.Abs / entry.path().filename(),
 						                           std::filesystem::copy_options::overwrite_existing, ec);
 					}
 				}
-				SS_CORE_INFO("ImportModel: copied '{}' into project at '{}'.", path.string(), destDirRel.generic_string());
+				SS_CORE_INFO("ImportModel: copied '{}' into project at '{}'.", path.string(), dest.Rel.generic_string());
 			}
 		}
 
-		const std::string modelPathStr = (destDirRel / path.filename()).generic_string();
+		const std::string modelPathStr = (dest.Rel / path.filename()).generic_string();
 
 		// One .ssmat per aiMaterial, generated once and reused across submeshes that share it.
 		std::vector<AssetHandle> materialHandles(scene->mNumMaterials, AssetHandle{0});
@@ -301,72 +342,21 @@ namespace Snowstorm
 			// glTF alpha mode: MASK -> alpha-cutout (opaque-pass discard below cutoff). BLEND is recorded
 			// but renders as opaque until the sorted transparent pass lands (#82). OPAQUE / absent -> Opaque.
 			aiString alphaMode;
-			if (aiMat->Get(AI_MATKEY_GLTF_ALPHAMODE, alphaMode) == AI_SUCCESS)
+			const std::string_view mode = aiMat->Get(AI_MATKEY_GLTF_ALPHAMODE, alphaMode) == AI_SUCCESS ? alphaMode.C_Str() : "";
+			if (mode == "MASK")
 			{
-				if (strcmp(alphaMode.C_Str(), "MASK") == 0)
-				{
-					matAsset.Alpha = AlphaMode::Mask;
-					ai_real cutoff = matAsset.AlphaCutoff;
-					if (aiMat->Get(AI_MATKEY_GLTF_ALPHACUTOFF, cutoff) == AI_SUCCESS)
-						matAsset.AlphaCutoff = cutoff;
-				}
-				else if (strcmp(alphaMode.C_Str(), "BLEND") == 0)
-					matAsset.Alpha = AlphaMode::Blend;
+				matAsset.Alpha = AlphaMode::Mask;
+				ai_real cutoff = matAsset.AlphaCutoff;
+				if (aiMat->Get(AI_MATKEY_GLTF_ALPHACUTOFF, cutoff) == AI_SUCCESS)
+					matAsset.AlphaCutoff = cutoff;
+			}
+			else if (mode == "BLEND")
+			{
+				matAsset.Alpha = AlphaMode::Blend;
 			}
 
-			// Resolve+import one texture slot. Tries `type`, then `fallback` (for formats that store a
-			// map under a legacy slot, e.g. OBJ normal-as-HEIGHT). Embedded textures ("*0") are not yet
-			// supported — warn loudly rather than silently dropping the map. The srgb flag is recorded
-			// only by intent here; the resolve path samples linear/sRGB per slot (see GetTextureView).
-			const auto importTex = [&](const aiTextureType type, const aiTextureType fallback) -> AssetHandle
-			{
-				aiString texPath;
-				if (aiMat->GetTexture(type, 0, &texPath) != AI_SUCCESS || texPath.length == 0)
-				{
-					if (fallback == aiTextureType_NONE ||
-					    aiMat->GetTexture(fallback, 0, &texPath) != AI_SUCCESS || texPath.length == 0)
-					{
-						return AssetHandle{0};
-					}
-				}
-				if (texPath.C_Str()[0] == '*')
-				{
-					SS_CORE_WARN("ImportModel: embedded texture '{}' in {} not yet supported (skipped).",
-					             texPath.C_Str(), path.string());
-					return AssetHandle{0};
-				}
-				const std::filesystem::path resolved = srcModelDir / texPath.C_Str();
-				if (!std::filesystem::exists(resolved))
-				{
-					return AssetHandle{0};
-				}
-
-				// Texture references are model-dir-relative in the source file; keep that shape under
-				// destDir. A reference that escapes the model's folder ("../shared/x.png") is flattened
-				// to its filename — the .ssmat references textures by HANDLE, so only the registry path
-				// (below) must point at the copied file, not the model's internal reference.
-				std::filesystem::path relTex = std::filesystem::path(texPath.C_Str()).lexically_normal();
-				if (relTex.is_absolute() || (!relTex.empty() && relTex.begin()->string() == ".."))
-				{
-					relTex = relTex.filename();
-				}
-
-				if (copyIntoProject)
-				{
-					std::error_code ec;
-					const std::filesystem::path target = destDirAbs / relTex;
-					std::filesystem::create_directories(target.parent_path(), ec);
-					std::filesystem::copy_file(resolved, target, std::filesystem::copy_options::overwrite_existing, ec);
-					if (ec)
-					{
-						SS_CORE_WARN("ImportModel: failed to copy texture '{}' into project ({}).",
-						             resolved.string(), ec.message());
-						return AssetHandle{0};
-					}
-				}
-
-				return Import((destDirRel / relTex).generic_string(), AssetType::Texture);
-			};
+			const auto importTex = [&](const aiTextureType type, const aiTextureType fallback)
+			{ return ImportMaterialTexture(*this, *aiMat, type, fallback, path, dest); };
 
 			matAsset.AlbedoTexture = importTex(aiTextureType_DIFFUSE, aiTextureType_BASE_COLOR);
 			matAsset.NormalTexture = importTex(aiTextureType_NORMALS, aiTextureType_HEIGHT);
@@ -382,11 +372,11 @@ namespace Snowstorm
 			std::ranges::replace(matName, '/', '_');
 			std::ranges::replace(matName, '\\', '_');
 
-			// Write the generated .ssmat into the project (destDirAbs), register it project-relative.
+			// Write the generated .ssmat into the project (dest.Abs), register it project-relative.
 			const std::string matFileName = modelStem + "_" + matName + ".ssmat";
-			if (MaterialAssetIO::Save(destDirAbs / matFileName, matAsset))
+			if (MaterialAssetIO::Save(dest.Abs / matFileName, matAsset))
 			{
-				materialHandles[m] = Import((destDirRel / matFileName).generic_string(), AssetType::Material);
+				materialHandles[m] = Import((dest.Rel / matFileName).generic_string(), AssetType::Material);
 			}
 		}
 
@@ -398,11 +388,7 @@ namespace Snowstorm
 			const std::string meshAssetPath = VirtualPath::JoinSubResource(modelPathStr, static_cast<int>(i));
 			const AssetHandle meshHandle = Import(meshAssetPath, AssetType::Mesh);
 
-			AssetHandle matHandle{0};
-			if (aiSub->mMaterialIndex < materialHandles.size())
-			{
-				matHandle = materialHandles[aiSub->mMaterialIndex];
-			}
+			const AssetHandle matHandle = aiSub->mMaterialIndex < materialHandles.size() ? materialHandles[aiSub->mMaterialIndex] : AssetHandle{0};
 
 			const std::string partName = aiSub->mName.length > 0
 			                                 ? (modelStem + "/" + aiSub->mName.C_Str())
@@ -481,32 +467,19 @@ namespace Snowstorm
 		// operate on the right file and part. A plain mesh has SubmeshIndex == -1 (whole file).
 		const VirtualPath::AssetRef sub = VirtualPath::SplitSubResource(meta->Path.string());
 		const std::filesystem::path filePath = ResolveAssetPath(sub.Path);
-		const uint64_t sourceTime = GetFileWriteTimeU64(filePath);
 
 		MeshBounds bounds{};
 		bool haveBounds = false;
 
-		if (auto cached = MeshMetaCacheIO::Load(handle))
+		if (auto cached = MeshMetaCacheIO::Load(filePath, sub.SubResource))
 		{
-			if (cached->SourceWriteTime == sourceTime && !cached->SourcePath.empty())
-			{
-				bounds = cached->Bounds;
-				haveBounds = true;
-			}
+			bounds = *cached;
+			haveBounds = true;
 		}
-
-		if (!haveBounds)
+		else if (ComputeMeshBoundsAssimp(filePath, sub.SubResource, bounds))
 		{
-			if (ComputeMeshBoundsAssimp(filePath, sub.SubResource, bounds))
-			{
-				MeshMetaCache out{};
-				out.Handle = handle;
-				out.SourcePath = filePath;
-				out.SourceWriteTime = sourceTime;
-				out.Bounds = bounds;
-				(void)MeshMetaCacheIO::Save(out);
-				haveBounds = true;
-			}
+			(void)MeshMetaCacheIO::Save(filePath, sub.SubResource, bounds);
+			haveBounds = true;
 		}
 
 		auto& meshLib = Application::Get().GetServiceManager().GetService<MeshLibrary>();
@@ -514,7 +487,7 @@ namespace Snowstorm
 		// source file at most once total, not once per part. Whole-file loads keep the plain path (they
 		// flatten every submesh and aren't the startup hot spot).
 		Ref<Mesh> mesh = (sub.SubResource >= 0)
-		                     ? meshLib.LoadCached(filePath.string(), sub.SubResource, handle)
+		                     ? meshLib.LoadCached(filePath.string(), sub.SubResource)
 		                     : meshLib.Load(filePath.string());
 
 		if (mesh && haveBounds)
@@ -589,7 +562,7 @@ namespace Snowstorm
 
 			// CPU-only work on the worker: read the cooked blob or parse+cook the source. No GPU, no
 			// m_MeshCache/m_Meshes access (those are main-thread-only).
-			if (auto cooked = meshLib.LoadCookedCPU(filePath, submeshIndex, handle))
+			if (auto cooked = meshLib.LoadCookedCPU(filePath, submeshIndex))
 			{
 				done.Cooked = std::move(*cooked);
 				done.Success = true;
@@ -667,15 +640,22 @@ namespace Snowstorm
 			texBatch.swap(m_CompletedTextures);
 		}
 
-		// Per-frame GPU-finalize budget (see the texture note below): each mesh Buffer::Create is a staging
-		// copy + vkQueueWaitIdle, so finalizing all 25 Sponza meshes in one frame is a ~second-long stall.
-		// Cap and re-queue the remainder.
+		// Each upload is a staging copy plus a fence wait (and a mip blit for textures), so finalizing a
+		// whole scene's batch in one frame stalls it long enough for the OS to report the window as not
+		// responding. Uploads vary by orders of magnitude in size, hence a time budget rather than a count.
+		// The budget bounds upload cost only while uploads block, since it measures CPU wall time.
+		const auto finalizeStart = std::chrono::steady_clock::now();
+		const auto elapsedMs = [finalizeStart]
+		{
+			return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - finalizeStart).count();
+		};
+		const double budgetMs = CVars::AssetFinalizeBudgetMs.Get();
 
 		size_t meshDone = 0;
 		if (!meshBatch.empty())
 		{
 			auto& meshLib = Application::Get().GetServiceManager().GetService<MeshLibrary>();
-			for (; meshDone < AssetLoadRule::FinalizeCount(meshBatch.size(), AssetLoadRule::kMaxMeshFinalizePerFrame); ++meshDone)
+			for (; AssetLoadRule::CanFinalizeNext(meshDone, meshBatch.size(), meshDone, elapsedMs(), budgetMs); ++meshDone)
 			{
 				CompletedMeshLoad& done = meshBatch[meshDone];
 				m_InFlightMeshes.erase(done.Handle.Value());
@@ -698,20 +678,15 @@ namespace Snowstorm
 					// Assimp, and works cold; persist it so later loads hit the sidecar.
 					MeshBounds bounds{};
 					bool haveBounds = false;
-					if (auto cachedMeta = MeshMetaCacheIO::Load(done.Handle))
+					if (auto cachedMeta = MeshMetaCacheIO::Load(done.FilePath, done.SubmeshIndex))
 					{
-						bounds = cachedMeta->Bounds;
+						bounds = *cachedMeta;
 						haveBounds = true;
 					}
 					else if (ComputeMeshBoundsFromVertices(done.Cooked.Vertices, bounds))
 					{
 						haveBounds = true;
-						MeshMetaCache out{};
-						out.Handle = done.Handle;
-						out.SourcePath = done.FilePath;
-						out.SourceWriteTime = GetFileWriteTimeU64(done.FilePath);
-						out.Bounds = bounds;
-						(void)MeshMetaCacheIO::Save(out);
+						(void)MeshMetaCacheIO::Save(done.FilePath, done.SubmeshIndex, bounds);
 					}
 					if (haveBounds)
 					{
@@ -732,15 +707,8 @@ namespace Snowstorm
 			}
 		}
 
-		// Budget GPU finalization per frame. Each texture upload is a staging copy + mip blit + a
-		// vkQueueWaitIdle, so finalizing all of Sponza's ~69 textures in ONE frame produces a single
-		// ~1s frame — long enough for the OS to flag the window "not responding" and too fast for the
-		// loading bar to ever show. Cap the count per call and re-queue the rest for the next frame, so
-		// the work spreads over ~N/budget frames: the app keeps pumping (responsive) and the overlay is
-		// visible while pending drains. Meshes are cheaper but budgeted too for the same reason.
-
 		size_t texDone = 0;
-		for (; texDone < AssetLoadRule::FinalizeCount(texBatch.size(), AssetLoadRule::kMaxTextureFinalizePerFrame); ++texDone)
+		for (; AssetLoadRule::CanFinalizeNext(texDone, texBatch.size(), meshDone + texDone, elapsedMs(), budgetMs); ++texDone)
 		{
 			CompletedTextureLoad& done = texBatch[texDone];
 			m_InFlightTextures.erase(done.Key);
@@ -996,14 +964,13 @@ namespace Snowstorm
 		auto& jobs = Application::Get().GetServiceManager().GetService<JobSystem>();
 		const std::string path = ResolveAssetPath(meta->Path).string();
 		const std::string debugName = meta->Path.filename().string();
-		const uint64_t sourceTime = GetFileWriteTimeU64(path);
 		// Resolved here: the worker has no registry access. A sprite is requested, never derived.
 		const TextureRole role = variant == TextureVariant::Sprite ? TextureRole::Sprite : GetTextureRole(handle);
 		const bool srgb = variant != TextureVariant::Linear;
 		const uint32_t slot = placeholder->GetGlobalBindlessIndex();
 		m_PlaceholderSlots.insert(slot); // slot now shows the placeholder; cleared when the real image is uploaded
 
-		(void)jobs.Submit([this, key, handle, variant, srgb, slot, path, sourceTime, role, debugName]()
+		(void)jobs.Submit([this, key, handle, variant, srgb, slot, path, role, debugName]()
 		                  {
 			CompletedTextureLoad done;
 			done.Key = key;
@@ -1013,7 +980,7 @@ namespace Snowstorm
 			done.DebugName = debugName;
 
 			// CPU-only on the worker: cooked-blob read or stb decode (+ cache write). No GPU.
-			if (auto cooked = Texture::DecodeCPU(path, handle, sourceTime, role, srgb))
+			if (auto cooked = Texture::DecodeCPU(path, role, srgb))
 			{
 				done.Cooked = std::move(*cooked);
 				done.Success = true;

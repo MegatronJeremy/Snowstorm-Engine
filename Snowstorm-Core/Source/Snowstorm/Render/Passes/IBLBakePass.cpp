@@ -3,6 +3,7 @@
 #include "Snowstorm/Assets/IBLCache.hpp"
 #include "Snowstorm/Core/Application.hpp"
 #include "Snowstorm/Core/Base.hpp"
+#include "Snowstorm/Core/EngineCVars.hpp"
 #include "Snowstorm/Core/Log.hpp"
 #include "Snowstorm/Render/Buffer.hpp"
 #include "Snowstorm/Render/CommandContext.hpp"
@@ -65,12 +66,12 @@ namespace Snowstorm
 
 	uint32_t IBLBakePass::IrradianceIndex() const
 	{
-		return m_IrradianceCubeView ? m_IrradianceCubeView->GetGlobalBindlessIndex() : 0u;
+		return Published().IrradianceCubeView ? Published().IrradianceCubeView->GetGlobalBindlessIndex() : 0u;
 	}
 
 	uint32_t IBLBakePass::PrefilteredIndex() const
 	{
-		return m_PrefilteredCubeView ? m_PrefilteredCubeView->GetGlobalBindlessIndex() : 0u;
+		return Published().PrefilteredCubeView ? Published().PrefilteredCubeView->GetGlobalBindlessIndex() : 0u;
 	}
 
 	uint32_t IBLBakePass::BRDFLutIndex() const
@@ -83,17 +84,26 @@ namespace Snowstorm
 		return kPrefilterMips;
 	}
 
+	bool IBLBakePass::CanRebake() const
+	{
+		return m_Ring.CanWrite(Renderer::GetFramesInFlight());
+	}
+
 	void IBLBakePass::EnsureOutputTextures()
 	{
-		if (m_IrradianceCube)
+		if (m_Outputs[0].IrradianceCube)
 		{
 			return; // already created (either path)
 		}
 
-		// The three output maps + the LUT. TransferDst is needed so the cache-hit path can upload into them
-		// (SetCubeData / SetData); Storage is needed so the miss-path compute can write them.
-		m_IrradianceCube = CreateCubeTexture(kIrradianceCubeSize, 1, PixelFormat::RGBA16_SFloat, "IBL_IrradianceCube");
-		m_PrefilteredCube = CreateCubeTexture(kPrefilterCubeSize, kPrefilterMips, PixelFormat::RGBA16_SFloat, "IBL_PrefilteredCube");
+		// The two cube sets + the LUT. TransferDst is needed so the cache-hit path can upload into them
+		// (SetCubeData / SetData); Storage is needed so the miss-path compute can write them. Both sets are
+		// made now so a re-bake creates no output texture while frames are in flight.
+		for (OutputSet& set : m_Outputs)
+		{
+			set.IrradianceCube = CreateCubeTexture(kIrradianceCubeSize, 1, PixelFormat::RGBA16_SFloat, "IBL_IrradianceCube");
+			set.PrefilteredCube = CreateCubeTexture(kPrefilterCubeSize, kPrefilterMips, PixelFormat::RGBA16_SFloat, "IBL_PrefilteredCube");
+		}
 
 		// 2D BRDF LUT (RG16F is enough, but reuse RGBA16F to avoid another format dependency). Storage (compute
 		// writes it), Sampled (shading reads it), TransferDst (cache-hit upload), TransferSrc (cache-save readback).
@@ -107,8 +117,11 @@ namespace Snowstorm
 		m_BRDFLut = Texture::Create(lutDesc);
 
 		// Full-resource sampled views, kept alive: these auto-register in the bindless arrays (indices feed FrameCB).
-		m_IrradianceCubeView = m_IrradianceCube->GetDefaultView();
-		m_PrefilteredCubeView = m_PrefilteredCube->GetDefaultView();
+		for (OutputSet& set : m_Outputs)
+		{
+			set.IrradianceCubeView = set.IrradianceCube->GetDefaultView();
+			set.PrefilteredCubeView = set.PrefilteredCube->GetDefaultView();
+		}
 		m_BRDFLutView = m_BRDFLut->GetDefaultView();
 	}
 
@@ -179,15 +192,6 @@ namespace Snowstorm
 			return;
 		}
 
-		// A re-bake (environment change, #64) would clobber a still-armed save from the PREVIOUS bake before
-		// PumpCacheSave got to it. RenderSystem drained the GPU (Renderer::WaitIdle) before this call, so the
-		// prior readback definitely completed — flush that save now, synchronously, so no bake is lost.
-		if (m_CacheSaveCountdown > 0)
-		{
-			m_CacheSaveCountdown = 1; // fire on this tick
-			PumpCacheSave();
-		}
-
 		// ---- Disk-cache hit (#34): the maps for this exact sky+sun already exist on disk. Upload them and
 		// skip the whole GPU bake (compute + the 4 async shader compiles) — the ~300 ms cold-start saving. ----
 		const uint64_t envHash = HashIBLEnvironment(environment, lights);
@@ -216,7 +220,8 @@ namespace Snowstorm
 		const glm::vec3 toSun = haveSun ? glm::normalize(-lights.Lights[0].Direction) : glm::vec3(0.0f);
 		const glm::vec3 sunColor = haveSun ? lights.Lights[0].Color * lights.Lights[0].Intensity : glm::vec3(0.0f);
 
-		const IBLBakePlan plan = PlanIBLBake(m_OutputsBaked);
+		const IBLBakePlan plan = PlanIBLBake(m_Ring.Filled);
+		const OutputSet target = m_Outputs[m_Ring.WriteSlot()];
 		const uint32_t retireDelay = Renderer::GetFramesInFlight() + 1;
 
 		// ---- Pass 1: capture the sky into the env cube (6 faces) ----
@@ -264,8 +269,8 @@ namespace Snowstorm
 		graph.AddPass({.Name = "IBLIrradiance",
 		               .IsCompute = true,
 		               .Reads = {{m_EnvCube, RenderGraph::AccessState::Sampled}},
-		               .Writes = {{m_IrradianceCube, RenderGraph::AccessState::Storage}},
-		               .Execute = [this, retireDelay](CommandContext& ctx)
+		               .Writes = {{target.IrradianceCube, RenderGraph::AccessState::Storage}},
+		               .Execute = [this, retireDelay, cube = target.IrradianceCube](CommandContext& ctx)
 		               {
 			               ctx.BindPipeline(m_IrradiancePipeline);
 			               const auto& layouts = m_IrradiancePipeline->GetSetLayouts();
@@ -276,7 +281,7 @@ namespace Snowstorm
 				               p.FaceIndex = face;
 
 				               Ref<Buffer> ubo = Buffer::Create(sizeof(IrradianceParams), BufferUsage::Uniform, &p, true, "IBLIrradianceParams");
-				               Ref<TextureView> faceView = MakeFaceMipView(m_IrradianceCube, face, 0);
+				               Ref<TextureView> faceView = MakeFaceMipView(cube, face, 0);
 
 				               DescriptorSetDesc dsd{};
 				               dsd.DebugName = "IBLIrradianceSet";
@@ -301,8 +306,8 @@ namespace Snowstorm
 		graph.AddPass({.Name = "IBLPrefilter",
 		               .IsCompute = true,
 		               .Reads = {{m_EnvCube, RenderGraph::AccessState::Sampled}},
-		               .Writes = {{m_PrefilteredCube, RenderGraph::AccessState::Storage}},
-		               .Execute = [this, retireDelay](CommandContext& ctx)
+		               .Writes = {{target.PrefilteredCube, RenderGraph::AccessState::Storage}},
+		               .Execute = [this, retireDelay, cube = target.PrefilteredCube](CommandContext& ctx)
 		               {
 			               ctx.BindPipeline(m_PrefilterPipeline);
 			               const auto& layouts = m_PrefilterPipeline->GetSetLayouts();
@@ -318,7 +323,7 @@ namespace Snowstorm
 					               p.FaceIndex = face;
 
 					               Ref<Buffer> ubo = Buffer::Create(sizeof(PrefilterParams), BufferUsage::Uniform, &p, true, "IBLPrefilterParams");
-					               Ref<TextureView> faceView = MakeFaceMipView(m_PrefilteredCube, face, mip);
+					               Ref<TextureView> faceView = MakeFaceMipView(cube, face, mip);
 
 					               DescriptorSetDesc dsd{};
 					               dsd.DebugName = "IBLPrefilterSet";
@@ -364,12 +369,11 @@ namespace Snowstorm
 		}
 
 		m_Baked = true;
-		m_OutputsBaked = true;
-		m_CacheMissedHash.reset(); // a later bake of this environment finds the file this one saves
+		m_Ring.Publish();
+		m_CacheMissedHash.reset(); // the next bake of this environment looks the file up again
+		AddPublishPass(graph);
 		SS_CORE_INFO("[IBL] baked all maps -- irradiance={} prefiltered={} (cube bindless) brdfLut={} (2d bindless)",
-		             m_IrradianceCubeView->GetGlobalBindlessIndex(),
-		             m_PrefilteredCubeView->GetGlobalBindlessIndex(),
-		             m_BRDFLutView->GetGlobalBindlessIndex());
+		             IrradianceIndex(), PrefilteredIndex(), BRDFLutIndex());
 
 		// Read the freshly-baked maps back so PumpCacheSave() can write the .ssibl next frame. The readback
 		// pass runs after the bake passes above (same frame), reading each map Sampled. Cold path only — a
@@ -383,11 +387,26 @@ namespace Snowstorm
 
 	void IBLBakePass::UploadFromCache(const CookedIBL& ibl)
 	{
-		m_IrradianceCube->SetCubeData(ibl.Irradiance);
-		m_PrefilteredCube->SetCubeData(ibl.Prefiltered);
-		m_BRDFLut->SetData(ibl.BRDFLut.data(), static_cast<uint32_t>(ibl.BRDFLut.size()));
+		const OutputSet& target = m_Outputs[m_Ring.WriteSlot()];
+		target.IrradianceCube->SetCubeData(ibl.Irradiance);
+		target.PrefilteredCube->SetCubeData(ibl.Prefiltered);
+		if (!m_Ring.Filled)
+		{
+			// Frames in flight sample the LUT once it has been published, and it never changes.
+			m_BRDFLut->SetData(ibl.BRDFLut.data(), static_cast<uint32_t>(ibl.BRDFLut.size()));
+		}
 		m_Baked = true;
-		m_OutputsBaked = true;
+		m_Ring.Publish();
+	}
+
+	void IBLBakePass::AddPublishPass(RenderGraph& graph)
+	{
+		graph.AddPass({.Name = "IBLPublish",
+		               .IsCompute = true,
+		               .Reads = {{Published().IrradianceCube, RenderGraph::AccessState::Sampled},
+		                         {Published().PrefilteredCube, RenderGraph::AccessState::Sampled},
+		                         {m_BRDFLut, RenderGraph::AccessState::Sampled}},
+		               .Execute = [](CommandContext&) {}});
 	}
 
 	void IBLBakePass::AddReadbackPass(RenderGraph& graph)
@@ -418,21 +437,22 @@ namespace Snowstorm
 
 		graph.AddPass({.Name = "IBLReadback",
 		               .IsCompute = true, // no render target; records copies
-		               .Reads = {{m_IrradianceCube, RenderGraph::AccessState::Sampled},
-		                         {m_PrefilteredCube, RenderGraph::AccessState::Sampled},
+		               .Reads = {{Published().IrradianceCube, RenderGraph::AccessState::Sampled},
+		                         {Published().PrefilteredCube, RenderGraph::AccessState::Sampled},
 		                         {m_BRDFLut, RenderGraph::AccessState::Sampled}},
-		               .Execute = [this](CommandContext& ctx)
+		               .Execute = [this, irradiance = Published().IrradianceCube,
+		                           prefiltered = Published().PrefilteredCube](CommandContext& ctx)
 		               {
 			               uint32_t b = 0;
 			               for (uint32_t f = 0; f < 6; ++f)
 			               {
-				               ctx.CopyTextureToBuffer(m_IrradianceCube, m_ReadbackBuffers[b++], 0, f);
+				               ctx.CopyTextureToBuffer(irradiance, m_ReadbackBuffers[b++], 0, f);
 			               }
 			               for (uint32_t f = 0; f < 6; ++f)
 			               {
 				               for (uint32_t m = 0; m < kPrefilterMips; ++m)
 				               {
-					               ctx.CopyTextureToBuffer(m_PrefilteredCube, m_ReadbackBuffers[b++], m, f);
+					               ctx.CopyTextureToBuffer(prefiltered, m_ReadbackBuffers[b++], m, f);
 				               }
 			               }
 			               ctx.CopyTextureToBuffer(m_BRDFLut, m_ReadbackBuffers[b++], 0, 0);
@@ -494,6 +514,11 @@ namespace Snowstorm
 		if (IBLCacheIO::Save(m_PendingEnvHash, ibl))
 		{
 			SS_CORE_INFO("[IBL] wrote map cache (hash={:016x})", m_PendingEnvHash);
+			const uint64_t capBytes = static_cast<uint64_t>(std::max(0, CVars::IBLCacheMaxMB.Get())) << 20;
+			if (const size_t evicted = IBLCacheIO::EvictToCap(capBytes))
+			{
+				SS_CORE_INFO("[IBL] evicted {} cached bake(s) over render.ibl.cache.max_mb", evicted);
+			}
 		}
 	}
 }

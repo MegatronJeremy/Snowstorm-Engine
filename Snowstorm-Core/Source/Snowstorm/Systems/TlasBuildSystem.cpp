@@ -11,17 +11,37 @@
 #include "Snowstorm/Render/MaterialInstance.hpp"
 #include "Snowstorm/Render/Mesh.hpp"
 #include "Snowstorm/Render/Renderer.hpp"
+#include "Snowstorm/Render/RendererService.hpp"
 #include "Snowstorm/Systems/ReflectionGeometrySingleton.hpp"
-#include "Snowstorm/Systems/ReflectionTablePlan.hpp"
 #include "Snowstorm/Systems/TlasInstanceMapSingleton.hpp"
 #include "Snowstorm/Systems/TlasRebuildRule.hpp"
 #include "Snowstorm/World/World.hpp"
 
 #include "Platform/Vulkan/VulkanBindlessManager.hpp"
+#include "Platform/Vulkan/VulkanBuffer.hpp"
 #include "Platform/Vulkan/VulkanTlas.hpp"
 
 namespace Snowstorm
 {
+	namespace
+	{
+		// Writes `bytes` into a ring buffer that no frame in flight reads and returns its device address. A read by
+		// address is invisible to validation: rewriting a buffer in place under one was a VK_ERROR_DEVICE_LOST.
+		// DEVICE-LOCAL: the shaders read it on the hot path and it is written only on a rebuild. The copy is
+		// recorded at the head of the frame that reads it.
+		uint64_t UploadToRing(FrameSlotRing<Ref<Buffer>>& ring, const uint64_t frame, const void* data, const size_t bytes,
+		                      const char* debugName)
+		{
+			Ref<Buffer>& buffer = ring.Acquire(frame);
+			if (!buffer || buffer->GetSize() < bytes)
+			{
+				buffer = Buffer::Create(bytes, BufferUsage::Storage, nullptr, false, debugName);
+			}
+			std::static_pointer_cast<VulkanBuffer>(buffer)->SetDataAtFrameStart(data, bytes);
+			return buffer->GetGPUAddress();
+		}
+	}
+
 	bool TlasBuildSystem::IsSceneDirtyThisFrame() const
 	{
 		// The TLAS instances are exactly the (Transform + Mesh) entities. It needs a rebuild only when the
@@ -73,7 +93,7 @@ namespace Snowstorm
 		// alpha-test cutout (glTF MASK) geometry through it (Inc 2: masked instances are FORCE_NON_OPAQUE and
 		// the traversal samples the albedo alpha at the hit UV). So table-need is exactly rt-active.
 		const bool rtActive = CVars::ShadowsRTActive() || CVars::AoRTActive() || CVars::ReflectionsRTActive() ||
-		                      CVars::GIRTActive() || CVars::PathTraceActive();
+		                      CVars::GIRTActive() || CVars::PathTraceActive() || CVars::DDGIActive();
 		TlasRebuildRule::RebuildState state;
 		state.RtActive = rtActive;
 		state.WasRtActive = m_WasRTActive;
@@ -107,7 +127,9 @@ namespace Snowstorm
 		state.PrevPendingLoads = m_PrevPendingLoads;
 		m_PrevPendingLoads = pendingLoads;
 
-		// Rebuild when the scene changed OR RT just turned on OR render.omm or emissive NEE toggled OR assets are still streaming
+		state.Forced = CVars::AsRebuildEveryFrame.Get();
+
+		// Rebuild when forced OR the scene changed OR RT just turned on OR render.omm or emissive NEE toggled OR assets are still streaming
 		// (the scene's per-frame dirty flags were consumed on prior frames, so a plain dirty-check would miss
 		// those edges).
 		if (!TlasRebuildRule::ShouldRebuild(state, IsSceneDirtyThisFrame()))
@@ -149,11 +171,8 @@ namespace Snowstorm
 			// Read the material up front: it decides both the geometry record and whether this is a cutout
 			// instance (which picks the OMM BLAS and drops FORCE_NO_OPAQUE). May be null (async) — then the
 			// record stays a BaseColor-white fallback and the instance is treated as opaque.
-			const Material::Constants* c = nullptr;
-			if (const auto* matc = reg.try_get_const<MaterialComponent>(e); matc && matc->MaterialInstance)
-			{
-				c = &matc->MaterialInstance->GetConstants();
-			}
+			const auto* matc = reg.try_get_const<MaterialComponent>(e);
+			const Material::Constants* c = matc && matc->MaterialInstance ? &matc->MaterialInstance->GetConstants() : nullptr;
 			const bool masked = c && c->AlphaMaskEnabled != 0;
 			// The OMM bakes the albedo alpha ONCE at BLAS build and caches the result. If the albedo texture isn't
 			// resident yet (its slot still holds the async magenta placeholder, alpha = 1), that bake classifies
@@ -168,14 +187,10 @@ namespace Snowstorm
 
 			// OMM path builds a GPU-baked micromap BLAS; it returns null while the bake compute pipeline is still
 			// compiling, so fall back to the plain BLAS + FORCE_NO_OPAQUE any-hit that frame (retried next build).
-			Ref<BLAS> blas;
-			bool ommBuilt = false;
-			if (useOmm)
-			{
-				blas = mc.MeshInstance->GetOrBuildOmmBlas(kOmmSubdivisionLevel, c->AlbedoTextureIndex, c->AlphaCutoff,
-				                                          c->BaseColor.a);
-				ommBuilt = blas != nullptr;
-			}
+			Ref<BLAS> blas = useOmm ? mc.MeshInstance->GetOrBuildOmmBlas(kOmmSubdivisionLevel, c->AlbedoTextureIndex,
+			                                                             c->AlphaCutoff, c->BaseColor.a)
+			                        : nullptr;
+			const bool ommBuilt = blas != nullptr;
 			if (!ommBuilt)
 			{
 				blas = mc.MeshInstance->GetOrBuildBLAS();
@@ -235,32 +250,23 @@ namespace Snowstorm
 		auto& emissiveGeo = SingletonView<ReflectionGeometrySingleton>();
 		emissiveGeo.EmissiveCount = 0;
 		emissiveGeo.EmissiveAddress = 0;
-		if (emissiveNee && !emissiveInputs.empty())
+		const EmissiveLightList::Result list =
+		    emissiveNee && !emissiveInputs.empty() ? EmissiveLightList::Build(emissiveInputs) : EmissiveLightList::Result{};
+		if (list.Truncated)
 		{
-			const EmissiveLightList::Result list = EmissiveLightList::Build(emissiveInputs);
-			if (list.Truncated)
+			SS_CORE_WARN("Emissive NEE disabled: more than {} emissive triangles (emission is gathered by BSDF sampling only).",
+			             EmissiveLightList::kMaxTriangles);
+		}
+		else if (!list.Triangles.empty())
+		{
+			const uint32_t n = static_cast<uint32_t>(list.Triangles.size());
+			emissiveGeo.EmissiveAddress =
+			    UploadToRing(emissiveGeo.EmissiveTables, ServiceView<RendererService>().GetFrameCounter(),
+			                 list.Triangles.data(), n * sizeof(EmissiveLightList::GpuTriangle), "EmissiveLightList");
+			emissiveGeo.EmissiveCount = n;
+			for (size_t i = 0; i < geoRecords.size(); ++i)
 			{
-				SS_CORE_WARN("Emissive NEE disabled: more than {} emissive triangles (emission is gathered by BSDF sampling only).",
-				             EmissiveLightList::kMaxTriangles);
-			}
-			else if (!list.Triangles.empty())
-			{
-				const uint32_t n = static_cast<uint32_t>(list.Triangles.size());
-				if (!emissiveGeo.EmissiveTable || emissiveGeo.EmissiveCapacity < n)
-				{
-					emissiveGeo.EmissiveCapacity = n;
-					emissiveGeo.EmissiveTable = Buffer::Create(static_cast<size_t>(n) * sizeof(EmissiveLightList::GpuTriangle),
-					                                           BufferUsage::Storage, nullptr, false, "EmissiveLightList");
-				}
-				// Same drain as the geometry table below: prior frames may still read the previous list by address.
-				Renderer::WaitIdle();
-				emissiveGeo.EmissiveTable->SetData(list.Triangles.data(), n * sizeof(EmissiveLightList::GpuTriangle), 0);
-				emissiveGeo.EmissiveAddress = emissiveGeo.EmissiveTable->GetGPUAddress();
-				emissiveGeo.EmissiveCount = n;
-				for (size_t i = 0; i < geoRecords.size(); ++i)
-				{
-					geoRecords[i].EmissiveFirstTriangle = list.FirstTriangle[i];
-				}
+				geoRecords[i].EmissiveFirstTriangle = list.FirstTriangle[i];
 			}
 		}
 
@@ -268,48 +274,15 @@ namespace Snowstorm
 		// so it never drifts from what the GPU traces.
 		SingletonView<TlasInstanceMapSingleton>().Instances = std::move(instanceEntities);
 
-		// Publish the geometry table (consumed by RendererService -> DefaultLit / GI / Reflection). Grow the
-		// GPU buffer when the instance count outgrows it (device-address Storage so the shader can RawBufferLoad
-		// records); address 0 when RT is off or the scene is empty so the shader falls back to the sky cube.
+		// Publish the geometry table (consumed by RendererService -> DefaultLit / GI / Reflection): a device-address
+		// Storage buffer so the shader can RawBufferLoad records. Address 0 when the scene is empty, so the shader
+		// falls back to the sky cube.
 		auto& reflGeo = SingletonView<ReflectionGeometrySingleton>();
-		const uint32_t needed = static_cast<uint32_t>(geoRecords.size());
-		const ReflectionTablePlan tablePlan = PlanReflectionTable(needed, static_cast<bool>(reflGeo.Table), reflGeo.Capacity);
-		if (tablePlan.Publish)
-		{
-			if (tablePlan.Recreate)
-			{
-				reflGeo.Capacity = tablePlan.NewCapacity;
-				// DEVICE-LOCAL (hostVisible=false): the table is read on the GPU hot path — every reflection/GI
-				// ray that hits geometry does several RawBufferLoads here plus vertex/index fetches — but written
-				// only on a rare rebuild (scene edit). A host-visible allocation lands in system RAM on a discrete
-				// GPU, so those hot reads would cross PCIe; device-local keeps them in VRAM. SetData takes the
-				// staging-upload path for a device-local buffer (one copy on the rare write), the right tradeoff
-				// for hot-read/rare-write data (mirrors how meshes' own vertex/index buffers are stored).
-				reflGeo.Table = Buffer::Create(static_cast<size_t>(needed) * sizeof(GeometryRecord),
-				                               BufferUsage::Storage, nullptr, false, "ReflectionGeometryTable");
-			}
-			// Drain before overwriting the table. The reflection/GI shaders read it by device address, and up to
-			// framesInFlight prior frames may still be reading LAST rebuild's contents on the GPU. Rewriting it
-			// without a drain tore a record mid-read on a rebuild (e.g. deleting a mesh while RT reflections are
-			// on) → the shader RawBufferLoad'd a half-written VertexAddress → GPU READ_INVALID →
-			// VK_ERROR_DEVICE_LOST. Confirmed via VK_EXT_device_fault (READ_INVALID at a garbage address). Sync
-			// validation can't see it (it's a raw-device-address read, not a tracked VkBuffer hazard). The drain
-			// is needed for EITHER allocation type: even the device-local staging copy writes m_Buffer on the
-			// graphics queue and can overlap a prior frame's read without a cross-submit barrier. Rebuilds are
-			// rare, so a full wait is cheap and matches how VulkanTlas::Build / the AS destructors serialize.
-			Renderer::WaitIdle();
-			reflGeo.Table->SetData(geoRecords.data(), needed * sizeof(GeometryRecord), 0);
-			// Publish the address EVERY time the table is populated, not only when the buffer is (re)created.
-			// The buffer survives an RT-off cycle (it's cached, not freed), while the else-branch below zeroes
-			// TableAddress when the table isn't needed. So re-enabling reflections/GI after a shadows/AO-only
-			// spell reuses the existing buffer, skips the creation branch, and — if the address were set only
-			// there — would leave TableAddress 0 forever (GI/reflections dead until restart). Set it here.
-			reflGeo.TableAddress = reflGeo.Table->GetGPUAddress();
-		}
-		else
-		{
-			reflGeo.TableAddress = 0; // no table this frame -> shader uses the sky-cube fallback
-		}
+		reflGeo.TableAddress = geoRecords.empty()
+		                           ? 0
+		                           : UploadToRing(reflGeo.Tables, ServiceView<RendererService>().GetFrameCounter(),
+		                                          geoRecords.data(), geoRecords.size() * sizeof(GeometryRecord),
+		                                          "ReflectionGeometryTable");
 
 		if (!m_TLAS)
 		{
@@ -318,9 +291,10 @@ namespace Snowstorm
 		m_TLAS->Build(instances);
 		m_BuiltOnce = true;
 
-		// Point the bindless TLAS slot at the freshly built AS so ray-query shaders trace this scene.
+		// Point the bindless TLAS slot at the new AS. This phase runs before BeginFrame, which writes the descriptor
+		// and records the build and the table copies, so the frame about to be recorded already sees them.
 		const auto vkTlas = std::static_pointer_cast<VulkanTlas>(m_TLAS);
-		VulkanBindlessManager::Get().WriteAccelerationStructure(vkTlas->GetHandle());
+		VulkanBindlessManager::Get().SetAccelerationStructure(vkTlas->GetHandle());
 
 		// Log only when the instance count changes (streaming settle, scene switch) — not every transform
 		// tweak — so dragging an object in the editor (a rebuild per frame) doesn't spam the log.
@@ -334,18 +308,15 @@ namespace Snowstorm
 		// Cutouts whose albedo hasn't streamed in bake no OMM this frame and run on the any-hit fallback (correct,
 		// just unoptimized); they re-bake once resident. Log the count only when it changes (settles to 0 as
 		// textures land) so a slow load doesn't spam.
-		if (ommDeferred != m_LastOmmDeferredLogged)
+		if (ommDeferred != m_LastOmmDeferredLogged && ommDeferred > 0)
 		{
-			if (ommDeferred > 0)
-			{
-				SS_CORE_INFO("OMM bake deferred for {} cutout instance(s) awaiting albedo residency.", ommDeferred);
-			}
-			m_LastOmmDeferredLogged = ommDeferred;
+			SS_CORE_INFO("OMM bake deferred for {} cutout instance(s) awaiting albedo residency.", ommDeferred);
 		}
+		m_LastOmmDeferredLogged = ommDeferred;
 	}
 
 	void TlasBuildSystem::DeclareAccess(SystemAccess& a) const
 	{
-		a.ReadComponents<TransformComponent, MeshComponent, MaterialComponent>().WriteResources<AssetManagerSingleton, TlasInstanceMapSingleton, ReflectionGeometrySingleton>().ReadResources<TrackingMapResource>();
+		a.ReadComponents<TransformComponent, MeshComponent, MaterialComponent>().WriteResources<AssetManagerSingleton, TlasInstanceMapSingleton, ReflectionGeometrySingleton>().ReadResources<TrackingMapResource, RendererService>();
 	}
 }

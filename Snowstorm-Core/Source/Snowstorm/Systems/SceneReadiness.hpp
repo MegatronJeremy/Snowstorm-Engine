@@ -15,18 +15,29 @@ namespace Snowstorm
 		// Call once per frame. Returns true once the scene has been idle for kSettleFrames frames.
 		bool Update(const uint32_t pendingAssets, const uint32_t pendingShaders)
 		{
+			const bool wasReady = Ready();
 			if (pendingAssets > 0 || pendingShaders > 0)
 				m_IdleFrames = 0;
 			else if (m_IdleFrames < kSettleFrames)
 				++m_IdleFrames;
+			m_BecameReady = !wasReady && Ready();
 			return Ready();
 		}
 
+		// True only on the Update call that turned the scene Ready (not-ready to ready). A scene that loads
+		// more later and settles again reports it again.
+		[[nodiscard]] bool BecameReady() const { return m_BecameReady; }
+
 		[[nodiscard]] bool Ready() const { return m_IdleFrames >= kSettleFrames; }
 
-		void Reset() { m_IdleFrames = 0; }
+		void Reset()
+		{
+			m_IdleFrames = 0;
+			m_BecameReady = false;
+		}
 
 	private:
 		uint32_t m_IdleFrames = 0;
+		bool m_BecameReady = false;
 	};
 }

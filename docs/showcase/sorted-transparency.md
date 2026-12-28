@@ -2,17 +2,17 @@
 
 *Adapted from [Vuk Đorđević's master's thesis (ETF Belgrade, 2026)](https://github.com/MegatronJeremy/RG2/tree/master/master-rad/teza), updated to the engine as it is now.*
 
-**Experimental and off by default.** `render.transparent` defaults to false (#82). Off, `Blend` materials render as opaque. No render of this pass is committed and it has not run on a GPU as of this page: no image or timing below is a measurement, and the sorted pass is unverified by smoke, perf-bench or eyes.
+**Experimental and off by default.** `render.transparent` defaults to false (#82). Off, `Blend` materials render as opaque. It renders on a GPU ([images below](#testbed-alphablendworld)). Its frame cost is not measured.
 
 ## Alpha modes
 
-`MaterialAsset::Alpha` is `Opaque`, `Mask` or `Blend`, persisted as `"AlphaMode"` in `.ssmat`; the legacy boolean `"AlphaMask"` is read and never written. The GPU material layouts carry only the mask flag, set when the mode is `Mask`. `Blend` is therefore opaque in every shader consumer (shadow maps, the RT acceleration structure, the path tracer) and is told apart only on the CPU, by pipeline.
+`MaterialAsset::Alpha` is `Opaque`, `Mask` or `Blend`, persisted as `"AlphaMode"` in `.ssmat`. The legacy boolean `"AlphaMask"` is read and never written. The GPU material layouts carry only the mask flag, set when the mode is `Mask`. `Blend` is therefore opaque in the RT acceleration structure and the path tracer, and is told apart only on the CPU: by pipeline, and in raster shadow maps by how the caster is drawn.
 
-| Mode | Depth write | Sorted | Seen by shadows, RT, path tracer |
+| Mode | Depth write | Sorted | Seen by raster shadow maps, RT, path tracer |
 | --- | --- | --- | --- |
 | `Opaque` | yes | no (batched) | as a solid |
 | `Mask` | yes, alpha-tested | no (batched) | alpha-tested |
-| `Blend` | no | yes, with `render.transparent` | as a solid |
+| `Blend` | no | yes, with `render.transparent` | RT and path tracer: solid. Shadow maps: cutout with `render.transparent`, else solid |
 
 ## The pass
 
@@ -26,7 +26,7 @@ With `render.transparent` on, an instance whose material is `Blend` and has a bu
 
 | CVar | Default | Effect |
 | --- | --- | --- |
-| `render.transparent` | off | Sorted Blend pass; off draws Blend as opaque |
+| `render.transparent` | off | Sorted Blend pass. Off draws Blend as opaque |
 
 `--list-cvars` is the authority if this table drifts.
 
@@ -38,14 +38,21 @@ With `render.transparent` on, an instance whose material is `Blend` and has a bu
 Snowstorm-Runtime --startup.scene=Projects/Sandbox/assets/scenes/AlphaBlend.world --render.transparent
 ```
 
-Expected, to be confirmed by eye: each pane tints the ones behind it in depth order. Without the flag the panes are solid and occlude each other. An on/off image pair from a named GPU is pending a GPU run and will be added with its GPU, commit and date.
+| `render.transparent` off | on |
+| --- | --- |
+| ![Blend materials drawn solid: each pane hides what is behind it](images/transparency_off.png) | ![Panes and cube are translucent and tint what is behind them, near over far](images/transparency_on.png) |
+
+RX 9060 XT, commit 42aa0b5c, 2026-12-28, headless Debug, 1024x576. Off, every `Blend` material is solid. On, the panes and the cube show what is behind them, the red, green and blue overlap follows near-to-far order, and the `Mask` pane keeps its cutout between its two blend panes. On differs from off by FLIP 0.110, PSNR 23.52 dB and 20.7% of pixels, which measures how much the flag changes and not quality. A soft tinted patch at the base of the yellow backdrop, inside the red and green overlap, is unexplained. The off image hides that spot.
+
+The shadows in these images are solid because the commit predates the `Blend` shadow cutout ([Limits](#limits)). No capture of the cutout exists.
 
 ## Limits
 
 - **Per-instance sort only.** Faces within one mesh are not ordered, and intersecting meshes cannot be ordered correctly by a single depth per instance.
 - **No velocity.** Blend writes none, so TAA and the neural upscaler smear glass over a moving background.
-- **Glass is a solid to shadows and RT.** Shadow maps, the RT acceleration structure and the path tracer treat it as opaque, so glass casts a full shadow and is invisible to traced reflections and GI as glass.
+- **No translucent shadows.** With `render.transparent` on, raster shadow maps cast `Blend` as a binary cutout: texels with `albedo.a * BaseColor.a` below `AlphaCutoff` (default 0.5) cast nothing and the rest cast solid, with no partial or tinted shadow. With it off, the shadow is solid.
+- **Glass is a solid to RT.** The RT acceleration structure and the path tracer treat it as opaque, so RT shadows are solid and glass is invisible to traced reflections and GI as glass.
 - **No quality baselines.** `quality-bench` compares against a path tracer that renders `Blend` as opaque, so keep `Blend` out of scenes with committed quality baselines.
-- **Not order-independent.** Weighted blended OIT and per-pixel linked lists are not built; sorted alpha is the smaller subset of that design.
+- **Not order-independent.** Weighted blended OIT and per-pixel linked lists are not built. Sorted alpha is the smaller subset of that design.
 
 Related issues: #82, #305.

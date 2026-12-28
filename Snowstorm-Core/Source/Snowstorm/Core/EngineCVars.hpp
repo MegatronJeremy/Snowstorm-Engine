@@ -20,6 +20,9 @@ namespace Snowstorm::CVars
 	// Force every asset in the registry through its cook, then exit. See GameLayer.
 	extern CVar<bool> CookAssets;
 
+	// Main-thread time per frame for uploading async-loaded meshes and textures.
+	extern CVar<float> AssetFinalizeBudgetMs;
+
 	// Block-compress cooked textures. See TextureCache.
 	extern CVar<bool> CompressTextures;
 	extern CVar<int> TextureQuality;
@@ -232,6 +235,7 @@ namespace Snowstorm::CVars
 	// -fspv-debug even here (dxc 1.9 crash on -fspv-debug + inline ray query).
 	extern CVar<bool> ShadersDebug;
 	extern CVar<int> ShadersOpt;
+	extern CVar<bool> ShadersCookedStrict;
 	extern CVar<bool> Fp16;
 	// Compute workgroup side (square tile) per pass family; see Render/WorkgroupSize.hpp. Startup-only.
 	extern CVar<int> WgAo;
@@ -240,6 +244,7 @@ namespace Snowstorm::CVars
 	extern CVar<int> WgShadow;
 	extern CVar<bool> AsPreferFastBuild;
 	extern CVar<bool> AsCompaction;
+	extern CVar<bool> AsRebuildEveryFrame;
 
 	// One-shot bake tool: populate a fresh scene, serialize it to a .world under Assets/Scenes/, then
 	// exit. Afterwards the scene is opened from the Content Browser like any other .world. Empty
@@ -477,6 +482,8 @@ namespace Snowstorm::CVars
 	extern CVar<bool> LightClusterAssign;
 	extern CVar<bool> LightClusterShade;
 	extern CVar<int> LightClusterMaxPerCluster;
+	extern CVar<float> Lights2DScale;
+	extern CVar<int> Lights2DMax;
 
 	// Per-frame sun cascade fit (#58 PR 2). Computes matrices only; no pass or shader reads them yet.
 	extern CVar<bool> ShadowCascadeFit;
@@ -485,6 +492,9 @@ namespace Snowstorm::CVars
 	extern CVar<bool> ShadowCascadeShade;
 	extern CVar<int> ShadowCascadeCount;
 	extern CVar<float> ShadowCascadeLambda;
+	extern CVar<float> ShadowCascadeBlend;
+	extern CVar<float> ShadowCascadeDistance;
+	extern CVar<float> ShadowCascadeFade;
 
 	// Soft shadows: 3x3 PCF for the raster shadow map; cone-sampled penumbra for RT shadows. Off = hard.
 	extern CVar<bool> ShadowSoft;
@@ -556,10 +566,15 @@ namespace Snowstorm::CVars
 	// is already cosine-convolved (different scale than the analytic hemisphere lerp); tune to taste.
 	extern CVar<float> IBLIntensity;
 
-	extern CVar<float> IBLSunQuantumDeg;
+	// Bake the IBL cubes without the sun disk and glow (#164). The path tracer leaves both out of its sky,
+	// since it lights with the sun directly.
+	extern CVar<bool> IBLExcludeSun;
 
-	// #163: fade the un-occluded env-cube SPECULAR ambient by roughness when RT GI is active (0 = off, 1 =
-	// full). Corrects the RT-GI-on shadow over-fill that the path-traced reference exposed.
+	extern CVar<float> IBLSunQuantumDeg;
+	extern CVar<int> IBLCacheMaxMB;
+
+	// #163: fade the env-cube SPECULAR ambient by roughness when RT GI is active (0 = off, 1 = full), on top
+	// of the occlusion by the traced GI that is always applied.
 	extern CVar<float> GISpecAmbientFade;
 
 	// #39: scale on the un-occluded IBL ambient injected at each RT-GI secondary hit (0..1). Full ambient
@@ -757,6 +772,23 @@ namespace Snowstorm::CVars
 	// the shader branch + the TLAS build gate + the geometry-table build. False on a non-RT GPU.
 	[[nodiscard]] bool GIRTActive();
 
+	// DDGI probe volume (Majercik et al. 2019, RTXGI): a scene-wide grid of probes, each holding irradiance and
+	// hit-distance moments in octahedral atlas tiles, traced and blended every frame. `spacing` is the probe
+	// distance in metres (grown until the grid fits `max_probes`), `rays` per probe per frame, `hysteresis` the
+	// weight kept from the previous frame.
+	extern CVar<bool> DDGI;
+	extern CVar<float> DDGISpacing;
+	extern CVar<int> DDGIMaxProbes;
+	extern CVar<int> DDGIRays;
+	extern CVar<float> DDGIHysteresis;
+
+	// render.ddgi on an RT-capable device.
+	[[nodiscard]] bool DDGIActive();
+
+	// RT GI shades each hit's indirect light from the DDGI volume instead of render.gi.bounce_ambient times the
+	// un-occluded sky cube. Needs render.ddgi.
+	extern CVar<bool> GIUseDDGI;
+
 	// True when EITHER GI technique is live (SSGI or RT). The gate the shared tail (GI temporal + à-trous +
 	// bilateral upsample + forward consumption + the G-buffer prepass) uses, so both converge on the same
 	// forward slot (#151).
@@ -791,6 +823,7 @@ namespace Snowstorm::CVars
 	extern CVar<bool> PathTraceEnvNee;
 	extern CVar<bool> PathTraceEmissiveNee; // #154: emissive-surface NEE + MIS in the path tracer
 	extern CVar<int> PathTraceSampler;
+	extern CVar<bool> PathTraceValidReflection;
 	// True when the reference path tracer should run (render.pathtrace on AND an RT-capable device). Gates the
 	// PT pass AND the skip of the normal scene path (forward/G-buffer/upscale/temporal) so PT owns the frame.
 	[[nodiscard]] bool PathTraceActive();

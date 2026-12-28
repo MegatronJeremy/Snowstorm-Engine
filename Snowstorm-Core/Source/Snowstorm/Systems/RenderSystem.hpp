@@ -6,10 +6,13 @@
 // PostProcess builders back the AddForwardPass/AddTonemapPass helpers). Each per-effect-exclusive pass is
 // included by ViewportEffects.cpp, where its effect lives — not pulled through this header.
 #include "Snowstorm/Render/IBLInvalidation.hpp"
+#include "Snowstorm/Render/Passes/DDGIPass.hpp"
 #include "Snowstorm/Render/Passes/IBLBakePass.hpp"
+#include "Snowstorm/Render/Passes/Light2DPass.hpp"
 #include "Snowstorm/Render/Passes/PostProcessPass.hpp"
 #include "Snowstorm/Render/Passes/PresentPass.hpp"
 #include "Snowstorm/Render/Passes/SkyPass.hpp"
+#include "Snowstorm/Render/Passes/PixelUpscalePass.hpp"
 #include "Snowstorm/Render/Passes/SpritePass.hpp"
 #include "Snowstorm/Render/RenderPhaseContext.hpp"
 #include "Snowstorm/Render/RendererService.hpp" // TonemapParams (used in the effect-chain helper signatures)
@@ -45,6 +48,8 @@ namespace Snowstorm
 
 		void Execute(Timestep ts) override;
 		void DeclareAccess(SystemAccess& a) const override;
+
+		[[nodiscard]] const DDGIPass& GetDDGI() const { return m_DDGIPass; }
 
 		// The shared render-phase vocabulary (FrameContext / CameraPick / GraphResource /
 		// ViewportRenderContext / IViewportEffect) now lives in RenderPhaseContext.hpp so collaborators can
@@ -107,14 +112,22 @@ namespace Snowstorm
 		// change; the same dangling-capture rule as the Setup* phases applies (see SetupDirectionalShadow).
 		void RenderViewport(FrameContext& fc, entt::entity vpEntity, const std::string& passSuffix);
 
-		// The whole frame of a Canvas2D viewport: sorted sprites into the present target, cleared to the
-		// camera's background. None of the Scene3D chain runs.
+		// The whole frame of a Canvas2D viewport: sorted sprites, cleared to the camera's background, into the
+		// present target or through a reference-size one (PixelUpscalePass). None of the Scene3D chain runs.
 		void RenderCanvas2D(FrameContext& fc, const CameraPick& cam, const RenderTargetComponent& vpRT,
 		                    const std::string& passSuffix);
+
+		// Gathers the 2D lights and adds the Lights2D pass that fills this viewport's light buffer, sized to a
+		// sprite target of width x height (times render.lights2d.scale). Only for a frame with lit sprites.
+		[[nodiscard]] Ref<Texture> AddLights2D(FrameContext& fc, const glm::mat4& viewProjection,
+		                                       const std::string& passSuffix, uint32_t width, uint32_t height);
 
 		// Build the ordered per-viewport effect list once (lazy, on first RenderViewport). Effects are added
 		// as they're extracted from the RenderViewport monolith (#120).
 		void BuildViewportEffects();
+
+		// Hands the present pass this frame's loading bars (#84). The editor draws its own with ImGui.
+		void UpdateLoadingBars();
 
 		// Frame-global shadow phase (owns the shared ShadowPass + its atlas targets). Delegated to from Execute.
 		ShadowRenderer m_ShadowRenderer;
@@ -125,6 +138,7 @@ namespace Snowstorm
 		// EXCLUSIVE pass now lives on that effect. Persist across frames; torn down before the device dies via
 		// Application's WaitIdle. The renderer is a shared context they operate against.
 		IBLBakePass m_IBLBakePass;
+		DDGIPass m_DDGIPass; // scene-wide probe volume, frame-global like the IBL bake
 		SkyPass m_SkyPass;
 		PostProcessPass m_PostProcessPass;
 
@@ -134,6 +148,9 @@ namespace Snowstorm
 		PresentPass m_PresentPass;
 
 		SpritePass m_SpritePass;
+		Light2DPass m_Light2DPass;
+		bool m_Warned2DLightCap = false;
+		PixelUpscalePass m_PixelUpscalePass;
 
 		// The ordered per-viewport effect chain (#120). Built once (BuildViewportEffects); RenderViewport runs
 		// it: for each effect, if ShouldRun, Contribute. Effects are migrated into this list one increment at a

@@ -138,6 +138,10 @@ namespace Snowstorm
 
 	VulkanBuffer::~VulkanBuffer()
 	{
+		if (m_QueuedFrameCopy)
+		{
+			CancelFrameHeadWork(this);
+		}
 		RetireVulkanObject([allocator = GetAllocator(), buffer = m_Buffer, allocation = m_Allocation]
 		                   { vmaDestroyBuffer(allocator, buffer, allocation); });
 	}
@@ -174,6 +178,21 @@ namespace Snowstorm
 	void VulkanBuffer::SetData(const void* data, const size_t size, const size_t offset)
 	{
 		SetDataInternal(data, size, offset);
+	}
+
+	void VulkanBuffer::SetDataAtFrameStart(const void* data, const size_t size)
+	{
+		SS_CORE_ASSERT(!m_HostVisible && size <= m_Size, "SetDataAtFrameStart needs a device-local buffer that fits");
+		// The queued copy owns the staging buffer, so it is retired once the copy is recorded (or replaced) and
+		// freed when that frame's fence has passed. Keeping one per ring copy would hold up to 64 MB of host
+		// memory each for an emissive list that may not change again.
+		const Ref<VulkanBuffer> staging =
+		    CreateRef<VulkanBuffer>(size, BufferUsage::None, data, true, "FrameStartStaging");
+		QueueFrameHeadWork(this, [staging, dst = m_Buffer, size](const VkCommandBuffer cmd, uint32_t)
+		                   {
+			                   const VkBufferCopy region{0, 0, size};
+			                   vkCmdCopyBuffer(cmd, staging->GetHandle(), dst, 1, &region); });
+		m_QueuedFrameCopy = true;
 	}
 
 	uint64_t VulkanBuffer::GetGPUAddress() const

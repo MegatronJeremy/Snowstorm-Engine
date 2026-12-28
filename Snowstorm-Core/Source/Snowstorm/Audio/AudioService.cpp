@@ -6,6 +6,7 @@
 
 #include <miniaudio.h>
 
+#include <algorithm>
 #include <cstring>
 #include <string>
 #include <unordered_map>
@@ -25,6 +26,7 @@ namespace Snowstorm
 			Scope<ma_sound> Sound;
 			Scope<ma_audio_buffer> Buffer; // null for file-backed sounds
 			std::vector<uint8_t> Pcm;      // the copy Buffer points into; empty for file-backed sounds
+			std::string File;              // empty for PCM sounds
 		};
 		std::unordered_map<InstanceId, Entry> Sounds;
 
@@ -41,9 +43,10 @@ namespace Snowstorm
 		}
 	};
 
-	AudioService::AudioService()
+	AudioService::AudioService(const Output output)
+	    : m_Offline(output == Output::Offline)
 	{
-		if (!CVars::AudioEnabled.Get())
+		if (!m_Offline && !CVars::AudioEnabled.Get())
 		{
 			SS_CORE_INFO("Audio: disabled (audio.enabled=0); no output device opened.");
 			return;
@@ -51,9 +54,17 @@ namespace Snowstorm
 
 		auto impl = CreateScope<Impl>();
 
-		// Null config = miniaudio picks the default playback device and its native sample rate, which is
-		// what a game should do: resampling to a hardcoded rate costs quality and latency for nothing.
-		if (const ma_result result = ma_engine_init(nullptr, &impl->Engine); result != MA_SUCCESS)
+		// The default config picks the default playback device and its native sample rate, which is what a
+		// game should do: resampling to a hardcoded rate costs quality and latency for nothing. Without a
+		// device there is no native rate or layout, so both have to be named.
+		ma_engine_config config = ma_engine_config_init();
+		if (m_Offline)
+		{
+			config.noDevice = MA_TRUE;
+			config.channels = 2;
+			config.sampleRate = 48000;
+		}
+		if (const ma_result result = ma_engine_init(&config, &impl->Engine); result != MA_SUCCESS)
 		{
 			// Not an error: a machine with no sound card, or one whose device is exclusively held by
 			// something else, must still run. Every call below no-ops from here.
@@ -111,12 +122,28 @@ namespace Snowstorm
 
 		auto sound = CreateScope<ma_sound>();
 
-		// MA_SOUND_FLAG_DECODE decodes up front rather than streaming: a sound effect is small and
-		// re-triggered often, and decoding on the audio thread is what causes dropouts. Long music beds
-		// are the case for streaming, which is a flag change here when something needs it.
+		// MA_SOUND_FLAG_DECODE keeps the whole clip decoded in memory rather than streaming it: a sound
+		// effect is small and re-triggered often, and decoding on the audio thread is what causes dropouts.
+		// Long music beds are the case for streaming, which is a flag change here when something needs it.
+		// MA_SOUND_FLAG_ASYNC moves that decode off this thread. The file is still opened and its header
+		// read before this returns, so a missing or unrecognised file fails here.
+		//
+		// Only the first live voice of a file asks for it. The later ones share that voice's decoded data,
+		// so they cost nothing here either way, and an async one would hold a slot in miniaudio's job queue
+		// until the decode ends. The queue has 1024 slots, and filling it fails the call and then hangs
+		// DestroyInstance.
+		//
+		// MA_SOUND_FLAG_UNKNOWN_LENGTH is not about the length: it makes miniaudio keep the decoded data in
+		// pages, which report "busy" until samples exist. With a known length it preallocates the whole clip
+		// as silence, and a voice played early runs its cursor through it, losing the start of the clip.
+		// Shared voices need it too, since they read the same data while it is still decoding.
 		const std::string pathStr = path.string();
-		if (const ma_result result = ma_sound_init_from_file(&m_Impl->Engine, pathStr.c_str(),
-		                                                     MA_SOUND_FLAG_DECODE, nullptr, nullptr, sound.get());
+		const bool shared = std::ranges::any_of(m_Impl->Sounds, [&pathStr](const auto& voice)
+		                                        { return voice.second.File == pathStr; });
+		const ma_uint32 flags = MA_SOUND_FLAG_DECODE | MA_SOUND_FLAG_UNKNOWN_LENGTH |
+		                        (shared ? 0u : static_cast<ma_uint32>(MA_SOUND_FLAG_ASYNC));
+		if (const ma_result result = ma_sound_init_from_file(&m_Impl->Engine, pathStr.c_str(), flags,
+		                                                     nullptr, nullptr, sound.get());
 		    result != MA_SUCCESS)
 		{
 			SS_CORE_ERROR("Audio: cannot load '{}' ({})", pathStr, ma_result_description(result));
@@ -124,7 +151,7 @@ namespace Snowstorm
 		}
 
 		const InstanceId id = m_NextInstanceId++;
-		m_Impl->Sounds.emplace(id, Impl::Entry{std::move(sound), nullptr, {}});
+		m_Impl->Sounds.emplace(id, Impl::Entry{std::move(sound), nullptr, {}, pathStr});
 		return id;
 	}
 
@@ -443,6 +470,14 @@ namespace Snowstorm
 			return 0;
 		}
 		return stream->Ring->WritableFrames();
+	}
+
+	void AudioService::RenderOffline(float* frames, const uint32_t frameCount)
+	{
+		if (m_Impl && m_Offline)
+		{
+			ma_engine_read_pcm_frames(&m_Impl->Engine, frames, frameCount, nullptr);
+		}
 	}
 
 	uint32_t AudioService::GetSampleRate() const

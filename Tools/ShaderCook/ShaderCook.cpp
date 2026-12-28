@@ -2,10 +2,15 @@
 // runtime uses (Snowstorm/Render/ShaderCompile.hpp), for the RGA occupancy gate on a machine with no GPU.
 //
 //   ShaderCook --dxc <dxc.exe> --shaders <dir> --out <dir> --permutations <file> [--variants rt,base] [--opt -1..3] [--no-fp16] [--dry-run]
+//   ShaderCook --store <dir> [--dxc --shaders --permutations --opt --no-fp16 --dry-run]
 //
-// Output names: <stem>[__<feature>]_<variant>.spv, the form rga-occupancy.py parses.
+// Output names: <stem>[__<feature>]_<variant>.spv, the form rga-occupancy.py parses. With --store it cooks
+// the runtime store instead (Snowstorm/Render/ShaderManifest.hpp): every capability combination, blobs
+// named by content, and shaders.manifest.json.
 
 #include "Snowstorm/Render/ShaderCompile.hpp"
+#include "Snowstorm/Render/ShaderCookPlan.hpp"
+#include "Snowstorm/Render/ShaderManifest.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -26,63 +31,6 @@ using namespace Snowstorm;
 
 namespace
 {
-	struct Feature
-	{
-		std::string tag;
-		std::vector<std::string> defines;
-	};
-
-	std::string Trim(const std::string& s)
-	{
-		const auto b = s.find_first_not_of(" \t\r");
-		if (b == std::string::npos)
-			return {};
-		return s.substr(b, s.find_last_not_of(" \t\r") - b + 1);
-	}
-
-	std::map<std::string, std::vector<Feature>> LoadPermutations(const fs::path& file)
-	{
-		std::map<std::string, std::vector<Feature>> out;
-		std::ifstream in(file);
-		std::string line;
-		while (std::getline(in, line))
-		{
-			line = Trim(line);
-			if (line.empty() || line[0] == '#')
-				continue;
-			std::vector<std::string> cols;
-			std::stringstream ss(line);
-			std::string col;
-			while (std::getline(ss, col, '|'))
-				cols.push_back(Trim(col));
-			if (cols.size() < 2 || cols[0].empty() || cols[1].empty())
-				continue;
-			Feature f{cols[1], {}};
-			if (cols.size() > 2)
-			{
-				std::stringstream ds(cols[2]);
-				std::string d;
-				while (ds >> d)
-					f.defines.push_back(d);
-			}
-			out[cols[0]].push_back(std::move(f));
-		}
-		return out;
-	}
-
-	// 'Reflection.comp.hlsl' -> cs_6_5; a stage-less name is compute, as in the engine.
-	const wchar_t* ProfileFor(const fs::path& src)
-	{
-		const std::string stem = src.stem().string();
-		const auto dot = stem.rfind('.');
-		const std::string stage = dot == std::string::npos ? "" : stem.substr(dot + 1);
-		if (stage == "vert")
-			return L"vs_6_5";
-		if (stage == "frag")
-			return L"ps_6_5";
-		return L"cs_6_5";
-	}
-
 	std::vector<std::string> Split(const std::string& s)
 	{
 		std::vector<std::string> r;
@@ -133,6 +81,148 @@ namespace
 		return static_cast<int>(code);
 	}
 #endif
+
+	std::vector<fs::path> ShaderSources(const fs::path& shaders)
+	{
+		std::vector<fs::path> sources;
+		for (const auto& e : fs::directory_iterator(shaders))
+			if (e.is_regular_file() && e.path().extension() == ".hlsl")
+				sources.push_back(e.path());
+		std::sort(sources.begin(), sources.end());
+		return sources;
+	}
+
+	// Every define list the runtime can request for a shader: each feature set, crossed with the two
+	// independent device axes.
+	std::vector<std::pair<ShaderFeature, std::string>> StoreRequests(const std::vector<ShaderFeature>& listed,
+	                                                                 const bool fp16)
+	{
+		std::vector<std::pair<ShaderFeature, std::string>> out;
+		for (const ShaderFeature& f : RuntimeShaderFeatures(listed))
+			for (const bool rt : {false, true})
+				for (const bool half : {false, true})
+				{
+					if (half && !fp16)
+						continue;
+					// Same order as VulkanShader::Compile: features, then SS_RAYTRACING, then SS_FP16.
+					ShaderFeature request = f;
+					if (rt)
+						request.defines.emplace_back("SS_RAYTRACING=1");
+					if (half)
+						request.defines.emplace_back("SS_FP16=1");
+					out.emplace_back(std::move(request), rt ? (half ? "rt+fp16" : "rt") : (half ? "fp16" : "base"));
+				}
+		return out;
+	}
+
+	std::string ReadBytes(const fs::path& p)
+	{
+		std::ifstream in(p, std::ios::binary);
+		return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+	}
+
+	void ClearStore(const fs::path& store)
+	{
+		fs::create_directories(store);
+		fs::remove(store / "shaders.manifest.json");
+		for (const auto& e : fs::directory_iterator(store))
+			if (e.path().extension() == ".spv")
+				fs::remove(e.path());
+	}
+
+	// Runs one compile into `tmp` and files the result under its content name, which is returned. Empty on
+	// failure, with the dxc output in `log`.
+	std::string CompileBlob(const std::wstring& cmd, const fs::path& tmp, const fs::path& store, std::string& log)
+	{
+#ifdef _WIN32
+		fs::remove(tmp);
+		if (RunDxc(cmd, log) != 0 || !fs::exists(tmp))
+			return {};
+		const std::string spirv = ReadBytes(tmp);
+		std::string blob = ShaderBlobName(spirv.data(), spirv.size());
+		if (!fs::exists(store / blob))
+			fs::rename(tmp, store / blob);
+		fs::remove(tmp);
+		return blob;
+#else
+		return {};
+#endif
+	}
+
+	// Cooks the runtime store: content-addressed blobs plus shaders.manifest.json. The manifest is written
+	// only when every request compiled.
+	int CookStore(const fs::path& dxc, const fs::path& shaders, const fs::path& store,
+	              const ShaderPermutationTable& features, const int optLevel, const bool fp16,
+	              const bool dryRun)
+	{
+		const fs::path manifestPath = store / "shaders.manifest.json";
+		const fs::path tmp = store / "cooking.tmp";
+		if (!dryRun)
+			ClearStore(store);
+
+		CookedShaderManifest manifest;
+		manifest.dxcId = ShaderDxcId(dxc);
+		const uint64_t headers = HashShaderHeaders(shaders / "Include");
+		size_t fail = 0;
+		for (const fs::path& src : ShaderSources(shaders))
+		{
+			const std::string stage = ShaderStageName(src);
+			const ShaderStageRecipe recipe = RecipeFor(stage);
+			const std::string text = ReadShaderText(src);
+			const auto it = features.find(src.stem().string());
+			for (const auto& [request, capability] : StoreRequests(it == features.end() ? std::vector<ShaderFeature>{} : it->second, fp16))
+			{
+				CookedShaderEntry entry;
+				entry.source = "Engine/Shaders/" + src.filename().string();
+				entry.stage = stage;
+				entry.defines = request.defines;
+				entry.key = ComputeShaderKey(text, headers, recipe.flagsTag, request.defines, false, optLevel);
+				entry.feature = request.tag;
+				entry.capability = capability;
+
+				DxcRequest r;
+				r.dxcExe = dxc.wstring();
+				r.profile = recipe.profile;
+				r.input = src.wstring();
+				r.output = tmp.wstring();
+				r.includeDir = shaders.wstring();
+				r.defines = request.defines;
+				r.optLevel = optLevel;
+				const std::wstring cmd = BuildDxcCommandLine(r);
+
+				if (dryRun)
+				{
+					std::cout << "store " << entry.source << " [" << capability << "]: " << Narrow(cmd) << "\n";
+					manifest.entries.push_back(std::move(entry));
+					continue;
+				}
+				std::string log;
+				entry.blob = CompileBlob(cmd, tmp, store, log);
+				if (entry.blob.empty())
+				{
+					++fail;
+					std::cout << "  FAIL " << entry.source << " [" << capability << "]: " << log.substr(0, 400) << "\n";
+					continue;
+				}
+				manifest.entries.push_back(std::move(entry));
+			}
+		}
+
+		const size_t cooked = manifest.entries.size();
+		if (!dryRun && !fail)
+		{
+			SortCookedShaderEntries(manifest);
+			std::ofstream out(manifestPath, std::ios::binary | std::ios::trunc);
+			out << CookedManifestToJson(manifest);
+			if (!out)
+			{
+				std::cout << "FAIL: could not write " << manifestPath.string() << "\n";
+				return 1;
+			}
+		}
+		std::cout << (dryRun ? "planned " : "cooked ") << cooked << " ok, " << fail << " failed -> " << store.string() << "\n";
+		return fail ? 1 : 0;
+	}
 }
 
 int main(int argc, char** argv)
@@ -140,6 +230,7 @@ int main(int argc, char** argv)
 	fs::path dxc = "Tools/dxc/dxc.exe", shaders = "Engine/Shaders", out = "Engine/cache/shaders-cook",
 	         perms = "Scripts/shader-permutations.txt";
 	std::string variantArg = "rt";
+	fs::path store;
 	bool dryRun = false;
 	int optLevel = kShaderOptDefault;
 	bool fp16 = true;
@@ -156,6 +247,8 @@ int main(int argc, char** argv)
 			shaders = argv[++i];
 		else if (a == "--out" && hasValue)
 			out = argv[++i];
+		else if (a == "--store" && hasValue)
+			store = argv[++i];
 		else if (a == "--permutations" && hasValue)
 			perms = argv[++i];
 		else if (a == "--opt" && hasValue)
@@ -201,13 +294,12 @@ int main(int argc, char** argv)
 	}
 #endif
 
-	const auto features = LoadPermutations(perms);
+	const ShaderPermutationTable features = LoadShaderPermutations(perms);
 
-	std::vector<fs::path> sources;
-	for (const auto& e : fs::directory_iterator(shaders))
-		if (e.is_regular_file() && e.path().extension() == ".hlsl")
-			sources.push_back(e.path());
-	std::sort(sources.begin(), sources.end());
+	if (!store.empty())
+		return CookStore(dxc, shaders, store, features, optLevel, fp16, dryRun);
+
+	const std::vector<fs::path> sources = ShaderSources(shaders);
 
 	if (!dryRun)
 	{
@@ -225,19 +317,21 @@ int main(int argc, char** argv)
 	for (const fs::path& src : sources)
 	{
 		const std::string stem = src.stem().string();
-		std::vector<Feature> feats;
+		std::vector<ShaderFeature> feats;
 		if (const auto it = features.find(stem); it != features.end())
-			feats = it->second;
-		else
+			for (const ShaderFeature& f : it->second)
+				if (!f.storeOnly)
+					feats.push_back(f);
+		if (feats.empty())
 			feats.push_back({});
 
-		for (const Feature& f : feats)
+		for (const ShaderFeature& f : feats)
 		{
 			for (const std::string& v : variants)
 			{
 				DxcRequest r;
 				r.dxcExe = dxc.wstring();
-				r.profile = ProfileFor(src);
+				r.profile = RecipeFor(ShaderStageName(src)).profile;
 				r.input = src.wstring();
 				r.includeDir = shaders.wstring();
 				r.defines = f.defines;

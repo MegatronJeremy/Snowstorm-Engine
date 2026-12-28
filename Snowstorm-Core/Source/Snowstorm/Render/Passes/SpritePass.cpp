@@ -24,6 +24,8 @@ namespace Snowstorm
 		{
 			glm::mat4 ViewProjection;
 			uint32_t BaseInstance;
+			uint32_t LightTexture;
+			glm::vec2 InvTargetSize;
 		};
 
 		Ref<Sampler> MakeSampler(const Filter filter, const char* name)
@@ -87,7 +89,7 @@ namespace Snowstorm
 		p.DepthStencil.EnableDepthWrite = false;
 		// The present target is shown through ImGui, which blends by its alpha, so it must stay opaque.
 		p.Blend.Attachments = {{.EnableBlend = true, .KeepDestinationAlpha = true}};
-		p.PushConstants = {{.Offset = 0, .Size = sizeof(SpritePush), .Stages = ShaderStage::Vertex}};
+		p.PushConstants = {{.Offset = 0, .Size = sizeof(SpritePush), .Stages = ShaderStage::Vertex | ShaderStage::Fragment}};
 		p.DebugName = "SpritePipeline";
 
 		m_Pipeline = Pipeline::Create(p);
@@ -128,7 +130,8 @@ namespace Snowstorm
 	}
 
 	void SpritePass::Draw(CommandContext& ctx, const uint32_t frameIndex, const uint64_t frameCounter,
-	                      const glm::mat4& viewProjection, const Batch batch, const PixelFormat colorFormat)
+	                      const glm::mat4& viewProjection, const Batch batch, const PixelFormat colorFormat,
+	                      const LightBuffer& lights)
 	{
 		EnsureSamplers();
 		EnsurePipeline(colorFormat);
@@ -143,7 +146,7 @@ namespace Snowstorm
 			m_UploadedFrame = frameCounter;
 		}
 
-		const SpritePush push{viewProjection, batch.First};
+		const SpritePush push{viewProjection, batch.First, lights.TextureIndex, lights.InvTargetSize};
 		ctx.BindPipeline(m_Pipeline);
 		ctx.BindDescriptorSet(m_Sets[frameIndex], kSetIndex);
 		ctx.BindGlobalResources();

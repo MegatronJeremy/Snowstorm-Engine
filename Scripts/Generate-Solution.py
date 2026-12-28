@@ -110,15 +110,32 @@ def detect_msvc_toolset() -> tuple[str | None, Path | None]:
 
     return None, vs_install
 
+# One vcpkg commit, so a given engine commit always resolves the same library versions (the parent of
+# the ImGui 1.93.1 update, which removed ImGuiCol_Tab{Active,Unfocused,UnfocusedActive}). Move it only
+# through a pull request that built.
+VCPKG_COMMIT = "4a8d678b6c66ea5de54dc42a7d417dd90fd9b363"
+
+
+def pin_vcpkg(vcpkg_dir: Path):
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=vcpkg_dir, capture_output=True, text=True).stdout.strip()
+    if head == VCPKG_COMMIT:
+        return
+    print(f"Pinning vcpkg to {VCPKG_COMMIT}")
+    run(["git", "fetch", "origin", VCPKG_COMMIT], cwd=vcpkg_dir)
+    run(["git", "checkout", "--detach", VCPKG_COMMIT], cwd=vcpkg_dir)
+
+
 def ensure_vcpkg(vcpkg_dir: Path):
     exe = vcpkg_dir / "vcpkg.exe"
     if exe.exists():
+        pin_vcpkg(vcpkg_dir)
         return exe
 
     print(f"Bootstrapping vcpkg into: {vcpkg_dir}")
     vcpkg_dir.parent.mkdir(parents=True, exist_ok=True)
 
     run(["git", "clone", "https://github.com/microsoft/vcpkg.git", str(vcpkg_dir)])
+    pin_vcpkg(vcpkg_dir)
     run([str(vcpkg_dir / "bootstrap-vcpkg.bat")], cwd=vcpkg_dir)
 
     # Optional but convenient for MSBuild/CMake discovery

@@ -9,6 +9,8 @@ build-*/
 Vendor/Binaries
 vcpkg/
 Engine/cache
+# Cooked shader store (Scripts/cook-shaders.py --store).
+Engine/cooked/
 # Cached PT references for the image-quality gate (per-machine, regenerated on demand). See Scripts/quality-bench.py.
 Scripts/.quality-ref-cache/
 Scripts/.quality-motion-tmp/
@@ -41,6 +43,8 @@ Tools/rdts/
 # See Scripts/shader-stats.py.
 !Scripts/shader-stats-baseline/
 !Scripts/shader-stats-baseline/*.json
+# Functions over the cognitive complexity limit. See Scripts/complexity-check.py.
+!Scripts/complexity-baseline.json
 *.DotSettings
 *.DotSettings.user
 *.ini
@@ -99,3 +103,5 @@ __pycache__/
 /*.diff
 /_*.txt
 Scripts/.scene-captures/
+Scripts/.pixel-pan/
+Scripts/.buffer-diff/

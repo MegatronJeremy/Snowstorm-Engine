@@ -1,7 +1,7 @@
 // Half-resolution ray-traced ambient occlusion, compute stage (#126). The inline RayTraceAO from
 // DefaultLit.frag.hlsl lifted into a standalone half-res pass over the depth+normal G-buffer — a strict
-// SUBSET of the GI compute pass (GI.comp.hlsl): AO is occupancy-only (ACCEPT_FIRST_HIT + distance
-// falloff), so there's NO geometry table, NO hit shading, NO sun/IBL/cubemap params. Per output pixel
+// SUBSET of the GI compute pass (GI.comp.hlsl): AO needs only the distance to the nearest occluder, so there's
+// NO geometry table, NO hit shading, NO sun/IBL/cubemap params. Per output pixel
 // (at render.ao.scale of the viewport): reconstruct world position from the G-buffer depth + InvViewProj,
 // read the world normal, trace AO_RAY_COUNT short cosine-hemisphere occlusion rays, accumulate distance
 // falloff, and write a single occlusion FACTOR in [0,1] (1 = fully open). On a sky pixel, output 1 (open).
@@ -121,10 +121,11 @@ void main(uint3 id : SV_DispatchThreadID)
 		ray.TMin = 0.0;
 		ray.TMax = AORadius;
 
-		// Occupancy only (ACCEPT_FIRST_HIT): AO just needs "is anything within AORadius". Opaque hits
-		// auto-commit; masked instances (FORCE_NON_OPAQUE) are alpha-tested so cutout foliage doesn't
+		// Closest hit (no ACCEPT_FIRST_HIT): the falloff and the denoiser's hit guide read the distance to the
+		// nearest occluder, and a first-found hit depends on BVH traversal order. Opaque hits
+		// auto-commit. Masked instances (FORCE_NON_OPAQUE) are alpha-tested so cutout foliage doesn't
 		// over-occlude through its transparent texels.
-		RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> q;
+		RayQuery<RAY_FLAG_NONE> q;
 		q.TraceRayInline(SceneTLAS, RAY_FLAG_NONE, 0xFF, ray);
 		while (q.Proceed())
 		{
