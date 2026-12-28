@@ -448,7 +448,8 @@ namespace Snowstorm
 		const bool haveRealEnvironment = env.SkyIntensity > 0.0f;
 
 		// The sun lives in Lights[0], not in the environment block, so it is keyed separately (#149).
-		const IBLSunKey sunNow = MakeIBLSunKey(renderer.GetLights());
+		const LightDataBlock captureLights = IBLCaptureLights(renderer.GetLights(), CVars::IBLExcludeSun.Get());
+		const IBLSunKey sunNow = MakeIBLSunKey(captureLights);
 		const bool sunMoved = m_BakedSun && SunNeedsRebake(*m_BakedSun, sunNow, CVars::IBLSunQuantumDeg.Get(), 0.05f);
 
 		// While the unpublished set is still in flight the change is left for a later frame, so the current
@@ -469,7 +470,7 @@ namespace Snowstorm
 				Renderer::WaitIdle();
 			}
 			const auto cpuStart = std::chrono::steady_clock::now();
-			m_IBLBakePass.AddBakePasses(fc.Graph, renderer.GetLights(), env);
+			m_IBLBakePass.AddBakePasses(fc.Graph, captureLights, env);
 			// A miss whose bake shaders are still compiling records nothing, so the re-bake stays pending.
 			if (m_IBLRebakePending && m_IBLBakePass.IsBaked())
 			{

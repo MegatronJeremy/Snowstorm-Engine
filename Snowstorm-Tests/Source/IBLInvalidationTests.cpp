@@ -77,6 +77,18 @@ TEST_CASE("Sun appearing or disappearing re-bakes", "[render][ibl]")
 	REQUIRE_FALSE(SunNeedsRebake(none, none, kQuantum, kTol));
 }
 
+TEST_CASE("Excluding the sun leaves the capture without one, and toggling it re-bakes", "[render][ibl]")
+{
+	const LightDataBlock lights = SunBlock(Rotated(0));
+	const IBLSunKey with = MakeIBLSunKey(IBLCaptureLights(lights, false));
+	const IBLSunKey without = MakeIBLSunKey(IBLCaptureLights(lights, true));
+	REQUIRE(with.Present);
+	REQUIRE_FALSE(without.Present);
+	REQUIRE(SunNeedsRebake(with, without, kQuantum, kTol));
+	REQUIRE(SunNeedsRebake(without, with, kQuantum, kTol));
+	REQUIRE_FALSE(SunNeedsRebake(without, MakeIBLSunKey(IBLCaptureLights(SunBlock(Rotated(90)), true)), kQuantum, kTol));
+}
+
 TEST_CASE("Quantum 0 re-bakes on any direction change", "[render][ibl]")
 {
 	const IBLSunKey baked = MakeIBLSunKey(SunBlock(Rotated(0)));

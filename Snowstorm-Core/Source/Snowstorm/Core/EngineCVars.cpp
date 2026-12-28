@@ -297,6 +297,8 @@ namespace Snowstorm::CVars
 
 	CVar<bool> IBL{"render.ibl", true, "Bake + use image-based lighting from the sky (off = analytic hemisphere ambient)", CVarFlags::Persist};
 
+	CVar<bool> IBLExcludeSun{"render.ibl.exclude_sun", false, "Bake the IBL cubes without the sun disk and glow, as the path tracer's sky does. Affects every indirect term that samples them (ambient, reflection and GI misses, hit ambient, DDGI), not the visible sky", CVarFlags::Persist};
+
 	CVar<float> IBLSunQuantumDeg{"render.ibl.sun_quantum_deg", 2.0f, "Re-bake the IBL maps once the sun direction has moved this many degrees from the baked one (0 = any change)", CVarFlags::Persist};
 
 	CVar<int> IBLCacheMaxMB{"render.ibl.cache.max_mb", 256, "Cap on Engine/cache/ibl in MB; after each save the least recently used .ssibl files are deleted until the total fits (0 = unbounded)", CVarFlags::Persist};
