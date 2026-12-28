@@ -24,7 +24,7 @@ set(SS_COOK_SPONZA AssetCook --out "${CMAKE_CURRENT_BINARY_DIR}/cook-cache"
     --project "${SS_ENGINE_SOURCE_DIR}/Projects/Sandbox/Sandbox.ssproj")
 add_test(NAME assetcook_sponza COMMAND ${SS_COOK_SPONZA})
 add_test(NAME assetcook_sponza_warm COMMAND ${SS_COOK_SPONZA} --require-warm)
-set_tests_properties(assetcook_sponza PROPERTIES FIXTURES_SETUP cooked_sponza TIMEOUT 3600)
+set_tests_properties(assetcook_sponza PROPERTIES FIXTURES_SETUP cooked_sponza TIMEOUT 300)
 set_tests_properties(assetcook_sponza_warm PROPERTIES FIXTURES_REQUIRED cooked_sponza)
 # Block compression in a Debug build costs tens of minutes, and TextureCookTests covers the encoders. Both
 # runs need it, or the warm one looks for other keys.
