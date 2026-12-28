@@ -1,7 +1,7 @@
 #include "MeshMetaCache.hpp"
 
 #include "Snowstorm/Assets/DerivedData.hpp"
-#include "Snowstorm/Assets/SourceHashIndex.hpp"
+#include "Snowstorm/Assets/MeshSourceHash.hpp"
 #include "Snowstorm/Utility/JsonUtils.hpp"
 
 #include <nlohmann/json.hpp>
@@ -39,7 +39,7 @@ namespace Snowstorm
 	std::optional<MeshBounds> MeshMetaCacheIO::LoadFrom(const std::filesystem::path& dir, const std::filesystem::path& sourcePath,
 	                                                    const int submeshIndex)
 	{
-		const uint64_t sourceHash = SourceHashIndex::Get().Hash(sourcePath);
+		const uint64_t sourceHash = MeshSourceHash(sourcePath);
 		if (sourceHash == 0)
 			return std::nullopt;
 
@@ -81,7 +81,7 @@ namespace Snowstorm
 	bool MeshMetaCacheIO::SaveTo(const std::filesystem::path& dir, const std::filesystem::path& sourcePath, const int submeshIndex,
 	                             const MeshBounds& bounds)
 	{
-		const uint64_t sourceHash = SourceHashIndex::Get().Hash(sourcePath);
+		const uint64_t sourceHash = MeshSourceHash(sourcePath);
 		if (sourceHash == 0)
 			return false;
 

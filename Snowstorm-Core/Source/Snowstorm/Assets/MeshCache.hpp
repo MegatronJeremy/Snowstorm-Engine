@@ -13,7 +13,7 @@ namespace Snowstorm
 	// Cooked (import-once) mesh geometry: the packed vertex + index arrays a mesh needs to build its GPU
 	// buffers, serialized as a raw binary blob so startup skips the expensive Assimp re-parse. This is the
 	// engine's first real "cook step" (cf. Unity Library/, Unreal DDC): the .gltf/.obj is the source, this
-	// is the GPU-ready artifact named by the source bytes and the submesh. Vertex is a fixed-size POD, so the
+	// is the GPU-ready artifact named by MeshSourceHash and the submesh. Vertex is a fixed-size POD, so the
 	// arrays blit directly with no per-field serialization.
 	struct CookedMesh
 	{
