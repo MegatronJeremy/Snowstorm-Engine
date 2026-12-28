@@ -129,6 +129,10 @@ TEST_CASE("A missing buffer or a damaged .gltf is a cache miss", "[ddc]")
 	{
 		WriteText(gltf, Gltf("gone.bin"));
 	}
+	SECTION("missing buffer whose escapes are not UTF-8")
+	{
+		WriteText(gltf, Gltf("caf%E9.bin"));
+	}
 	SECTION("not json")
 	{
 		WriteText(gltf, "this is not json");

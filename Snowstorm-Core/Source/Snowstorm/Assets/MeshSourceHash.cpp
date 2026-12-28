@@ -12,6 +12,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <unordered_map>
 #include <vector>
 
@@ -97,11 +98,23 @@ namespace Snowstorm
 
 		// Assimp opens the uri as written, so that spelling wins. The percent-decoded one is what the glTF
 		// specification means and is tried when no file has the literal name.
-		std::filesystem::path ResolveBuffer(const std::filesystem::path& dir, const std::string& uri)
+		std::optional<std::filesystem::path> ResolveBuffer(const std::filesystem::path& dir, const std::string& uri)
 		{
 			std::error_code ec;
 			const auto literal = dir / Utf8Path(uri);
-			return std::filesystem::exists(literal, ec) ? literal : dir / Utf8Path(PercentDecode(uri));
+			if (std::filesystem::exists(literal, ec))
+			{
+				return literal;
+			}
+			try
+			{
+				return dir / Utf8Path(PercentDecode(uri));
+			}
+			catch (const std::system_error&)
+			{
+				// MSVC throws when the escapes decode to bytes that are not UTF-8.
+				return std::nullopt;
+			}
 		}
 
 		bool IsGltf(const std::filesystem::path& source)
@@ -134,7 +147,8 @@ namespace Snowstorm
 		std::vector<uint64_t> hashes{sourceHash};
 		for (const std::string& uri : *uris)
 		{
-			const uint64_t bufferHash = SourceHashIndex::Get().Hash(ResolveBuffer(source.parent_path(), uri));
+			const auto bufferPath = ResolveBuffer(source.parent_path(), uri);
+			const uint64_t bufferHash = bufferPath ? SourceHashIndex::Get().Hash(*bufferPath) : 0;
 			if (bufferHash == 0)
 			{
 				return 0;
