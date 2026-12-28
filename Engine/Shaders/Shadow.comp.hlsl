@@ -286,7 +286,7 @@ float TraceShadow(uint2 px, uint frame, uint dimBase, float3 positionWS, float3 
 	ray.TMax = tMax;
 
 	// Closest hit (no ACCEPT_FIRST_HIT): visibility alone would not need it, but outHitT sizes the denoiser's
-	// penumbra kernel from the nearest occluder. Opaque geometry auto-commits; masked
+	// penumbra kernel from the nearest occluder. Opaque geometry auto-commits. Masked
 	// (glTF MASK / FORCE_NON_OPAQUE) instances surface as candidates and are ALPHA-TESTED so a cutout texel
 	// (foliage leaf gap, chain link) lets the ray through instead of casting a solid shadow. Previously this used
 	// RAY_FLAG_CULL_NON_OPAQUE + a single Proceed(), which discarded ALL cutout geometry -> foliage/thin cutout

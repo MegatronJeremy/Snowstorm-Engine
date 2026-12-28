@@ -123,7 +123,7 @@ void main(uint3 id : SV_DispatchThreadID)
 
 		// Closest hit (no ACCEPT_FIRST_HIT): the falloff and the denoiser's hit guide read the distance to the
 		// nearest occluder, and a first-found hit depends on BVH traversal order. Opaque hits
-		// auto-commit, masked instances (FORCE_NON_OPAQUE) are alpha-tested so cutout foliage doesn't
+		// auto-commit. Masked instances (FORCE_NON_OPAQUE) are alpha-tested so cutout foliage doesn't
 		// over-occlude through its transparent texels.
 		RayQuery<RAY_FLAG_NONE> q;
 		q.TraceRayInline(SceneTLAS, RAY_FLAG_NONE, 0xFF, ray);
