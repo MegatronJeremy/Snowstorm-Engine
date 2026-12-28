@@ -72,8 +72,10 @@ RX 9060 XT, commit 42aa0b5c, 2026-12-28, headless Debug, `Emitters.world`, 1024x
 | 2048 | 0.0447 | 36.77 | 8.2% | 0.9995, 0.9998, 0.9997 | 0.0022 / 0.0203 |
 | 8192 | 0.0279 | 42.49 | 0.18% | 0.9992, 0.9995, 0.9994 | 0.0014 / 0.0211 |
 
-- **Noise.** On flat patches of the back wall, floor and right wall, the mean difference between neighbouring pixels is 2.9 to 3.4 times lower with NEE on, at both frame counts. On the ceiling it is 1.5 times lower.
-- **Agreement.** The means match, but the p99 does not fall with more frames. The ceiling within a few centimetres of the warm panel is 2 to 3 levels of 255 darker with NEE on at both counts, while ceiling farther away agrees within 0.1 (#629).
+- **Noise.** On flat patches, the mean difference between neighbouring pixels is about 2.5 to 3.8 times lower with NEE on for the walls, floor and most of the ceiling, and about 1.5 times lower on the ceiling to the right of the warm panel, at both frame counts.
+- **Agreement.** The means match, but the p99 does not fall with more frames. The ceiling within about half a metre of the warm panel is darker with NEE on at both counts, by 3 to 6 levels of 255 nearest the panel and about 1 or less beyond 60 cm (#629).
+
+FLIP and PSNR compare display-space images. The means and block errors come from the capture run and do not reproduce from its PNGs.
 
 ## What the protocol learned
 
