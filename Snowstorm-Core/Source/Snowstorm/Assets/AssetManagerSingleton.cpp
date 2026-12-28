@@ -687,7 +687,7 @@ namespace Snowstorm
 					else if (ComputeMeshBoundsFromVertices(done.Cooked.Vertices, bounds))
 					{
 						haveBounds = true;
-						SS_CORE_INFO("Asset cache miss: mesh bounds {} submesh {}", done.FilePath.string(), done.SubmeshIndex);
+						SS_CORE_INFO("Asset cache miss: mesh bounds {} submesh {}", done.FilePath, done.SubmeshIndex);
 						(void)MeshMetaCacheIO::Save(done.FilePath, done.SubmeshIndex, bounds);
 					}
 					if (haveBounds)

@@ -58,7 +58,8 @@ from pathlib import Path
 # against the wrong registry, so --scene and --project skip them.
 OWN_PROJECT_TARGETS = {"Pong"}
 # Targets that boot a staged project's StartScene, which is what the stage cooks meshes and textures for. The
-# other targets run scenes it does not cover, and the Editor reads assets no scene references.
+# other targets run scenes it does not cover, and the Editor reads assets no scene references. A staged run
+# starts these first, since any earlier app cooks what it misses into the same cache and hides it from them.
 START_SCENE_TARGETS = {"Runtime", "Pong"}
 
 TARGETS = [
@@ -80,7 +81,7 @@ TARGETS = [
      {"SS_RENDER_PATHTRACE": "1", "SS_RENDER_PATHTRACE_EMISSIVENEE": "1"}),
 ]
 
-# Default per-app budget in seconds when --timeout is not given. The Editor boots first, so it pays the
+# Default per-app budget in seconds when --timeout is not given. In a build-tree run the Editor boots first, so it pays the
 # cold cook of Sponza's 94 assets; its Debug texture encodes (BC3/BC7 on 2K images, CPU, unoptimised) leave
 # 7-9 textures on workers past 170 s on the Z2, while Runtime and Pong then settle against the warm cache.
 # Editor + Runtime + Pong at their worst stay inside the PC check's 15 minute step.
@@ -281,6 +282,8 @@ def run_target(name: str, exe: Path, cwd: Path, frames: int, timeout: int,
         [str(exe)] + ([f"--startup.project={project}"] if project else []), str(cwd), env, timeout, stall)
     if reason:
         print(f"  FAIL: {reason}.")
+        if require_cooked_shaders:
+            report_cache_misses(output, boots_start_scene(name, scene, project))
         print_tail(output)
         return False
 
@@ -313,14 +316,8 @@ def run_target(name: str, exe: Path, cwd: Path, frames: int, timeout: int,
         if problem:
             print(f"  FAIL: {problem}")
             ok = False
-        misses = staged_cache_misses(output)
-        if misses:
-            label = "FAIL" if name in START_SCENE_TARGETS else "note"
-            print(f"  {label}: {len(misses)} mesh or texture cache miss(es), first: {misses[0]}")
-            for miss in misses[1:10]:
-                print(f"    {miss}")
-            if name in START_SCENE_TARGETS:
-                ok = False
+        if not report_cache_misses(output, boots_start_scene(name, scene, project)):
+            ok = False
 
     if ok:
         print(f"  PASS: ran {frames} frames, assets settled, exit 0, no error markers.")
@@ -340,6 +337,27 @@ def staged_shader_problem(output: str) -> str | None:
 def staged_cache_misses(output: str) -> list[str]:
     """The meshes and textures a run cooked itself because the cache did not hold them."""
     return re.findall(r"Asset cache miss: [^\r\n]*", output)
+
+
+def boots_start_scene(name: str, scene: str | None, project: str | None) -> bool:
+    """True when this run of a target opens a staged StartScene: --scene and --project send it elsewhere."""
+    return name in START_SCENE_TARGETS and not scene and not project
+
+
+def report_cache_misses(output: str, fail: bool) -> bool:
+    """Print a run's mesh and texture cache misses. False when they fail it."""
+    misses = staged_cache_misses(output)
+    if not misses:
+        return True
+    print(f"  {'FAIL' if fail else 'note'}: {len(misses)} mesh or texture cache miss(es), first: {misses[0]}")
+    for miss in misses[1:10]:
+        print(f"    {miss}")
+    return not fail
+
+
+def start_scene_first(targets: list) -> list:
+    """The targets in the order a staged run takes them (see START_SCENE_TARGETS)."""
+    return sorted(targets, key=lambda t: t[0] not in START_SCENE_TARGETS)
 
 
 def headless_mode(flag: bool) -> bool:
@@ -437,6 +455,7 @@ def main() -> int:
             print("        (build the 'stage' target first)")
             return 1
         print(f"Stage dir : {stage_dir}")
+        targets = start_scene_first(targets)
 
     results = {}
     if args.exe:
