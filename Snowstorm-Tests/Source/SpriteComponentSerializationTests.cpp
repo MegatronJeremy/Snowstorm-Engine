@@ -37,6 +37,8 @@ TEST_CASE("SpriteComponent round-trips every reflected property", "[serialize][s
 	s.Order = 17;
 	s.Filter = SpriteFilter::Linear;
 	s.Lit = true;
+	s.Emissive = AssetHandle{987654321098765ull};
+	s.EmissiveIntensity = 2.5f;
 
 	World loaded;
 	Reload(world, loaded);
@@ -54,6 +56,8 @@ TEST_CASE("SpriteComponent round-trips every reflected property", "[serialize][s
 	CHECK(g.Order == 17);
 	CHECK(g.Filter == SpriteFilter::Linear);
 	CHECK(g.Lit);
+	CHECK(g.Emissive.Value() == 987654321098765ull);
+	CHECK(g.EmissiveIntensity == 2.5f);
 }
 
 TEST_CASE("SpriteComponent writes no runtime state", "[serialize][sprite]")
@@ -62,18 +66,22 @@ TEST_CASE("SpriteComponent writes no runtime state", "[serialize][sprite]")
 	Entity e = world.CreateEntityWithUUID(UUID{1}, "Sprite");
 	auto& s = e.AddComponent<SpriteComponent>();
 	s.ResolvedFrom = AssetHandle{777ull};
+	s.EmissiveResolvedFrom = AssetHandle{778ull};
 
 	const auto root = nlohmann::json::parse(SceneSerializer::SerializeToString(world));
 	const auto& block = root["Entities"][0]["Components"]["Snowstorm::SpriteComponent"];
 	REQUIRE(block.is_object());
 	CHECK_FALSE(block.contains("View"));
 	CHECK_FALSE(block.contains("ResolvedFrom"));
+	CHECK_FALSE(block.contains("EmissiveView"));
+	CHECK_FALSE(block.contains("EmissiveResolvedFrom"));
 
 	World loaded;
 	Reload(world, loaded);
 	const auto& g = loaded.FindEntityByUUID(UUID{1}).GetComponent<SpriteComponent>();
 	CHECK(g.View == nullptr);
 	CHECK(g.ResolvedFrom.Value() == 0ull);
+	CHECK(g.EmissiveResolvedFrom.Value() == 0ull);
 }
 
 TEST_CASE("Missing sprite keys load the component defaults", "[serialize][sprite]")
@@ -95,4 +103,6 @@ TEST_CASE("Missing sprite keys load the component defaults", "[serialize][sprite
 	CHECK(g.Order == d.Order);
 	CHECK(g.Filter == d.Filter);
 	CHECK_FALSE(g.Lit);
+	CHECK(g.Emissive.Value() == 0ull);
+	CHECK(g.EmissiveIntensity == 1.0f);
 }

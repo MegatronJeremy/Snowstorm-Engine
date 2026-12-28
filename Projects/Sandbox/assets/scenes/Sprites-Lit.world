@@ -419,6 +419,100 @@
      ]
     }
    }
+  },
+  {
+   "Name": "Lava Rock",
+   "UUID": "3100000000000000010",
+   "Components": {
+    "Snowstorm::SpriteComponent": {
+     "Texture": "3450000000000000101",
+     "Size": [
+      2.0,
+      2.0
+     ],
+     "Pivot": [
+      0.5,
+      0.5
+     ],
+     "Tint": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "FlipX": false,
+     "FlipY": false,
+     "Layer": 0,
+     "Order": 0,
+     "Filter": "Nearest",
+     "Lit": true,
+     "Emissive": "3450000000000000102",
+     "EmissiveIntensity": 1.0
+    },
+    "Snowstorm::TransformComponent": {
+     "Position": [
+      8.5,
+      -4.0,
+      0.0
+     ],
+     "Rotation": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "Scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
+  },
+  {
+   "Name": "Cold Rock",
+   "UUID": "3100000000000000011",
+   "Components": {
+    "Snowstorm::SpriteComponent": {
+     "Texture": "3450000000000000101",
+     "Size": [
+      2.0,
+      2.0
+     ],
+     "Pivot": [
+      0.5,
+      0.5
+     ],
+     "Tint": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "FlipX": false,
+     "FlipY": false,
+     "Layer": 0,
+     "Order": 0,
+     "Filter": "Nearest",
+     "Lit": true
+    },
+    "Snowstorm::TransformComponent": {
+     "Position": [
+      6.0,
+      -4.0,
+      0.0
+     ],
+     "Rotation": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "Scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
   }
  ],
  "Scene": "Sprites-Lit"

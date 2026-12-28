@@ -791,6 +791,16 @@
       "Type": "Texture"
     },
     {
+      "Handle": "3450000000000000101",
+      "Path": "/Game/textures/LavaRock.png",
+      "Type": "Texture"
+    },
+    {
+      "Handle": "3450000000000000102",
+      "Path": "/Game/textures/LavaRock_Glow.png",
+      "Type": "Texture"
+    },
+    {
       "Handle": "9137420660815534021",
       "Path": "/Game/textures/PixelArt64.png",
       "Type": "Texture"

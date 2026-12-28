@@ -779,6 +779,12 @@ namespace Snowstorm
 				continue;
 			}
 			d.TextureIndex = sprite.View->GetGlobalBindlessIndex();
+			if (sprite.EmissiveView)
+			{
+				d.Emissive = true;
+				d.EmissiveIndex = sprite.EmissiveView->GetGlobalBindlessIndex();
+				d.EmissiveIntensity = sprite.EmissiveIntensity;
+			}
 			anyLit = anyLit || d.Lit;
 			draws.push_back(d);
 		}
