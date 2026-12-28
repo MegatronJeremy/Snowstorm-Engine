@@ -47,6 +47,7 @@
 #include "Singletons/EditorCommandsSingleton.hpp"
 #include "Singletons/EditorHistorySingleton.hpp"
 #include "Singletons/EditorSelectionSingleton.hpp"
+#include "Singletons/PlaySession.hpp"
 #include "Snowstorm/World/EditorHooksSingleton.hpp"
 #include "Snowstorm/Components/ViewportInteractionComponent.hpp"
 #include "Snowstorm/Core/KeyCodes.hpp"
@@ -470,6 +471,9 @@ namespace Snowstorm
 			return;
 		}
 
+		// The play snapshot outlives the World, so it would be restored into the next project's.
+		EndPlayForSceneSwitch();
+
 		for (const Scope<IEditorExtension>& extension : m_Extensions)
 		{
 			extension->OnProjectClosed();
@@ -502,6 +506,19 @@ namespace Snowstorm
 		Project::SetActive(nullptr);
 	}
 
+	void EditorLayer::EndPlayForSceneSwitch()
+	{
+		if (!m_ActiveWorld)
+		{
+			return;
+		}
+
+		// Hands the viewport back to the editor camera before the load places it.
+		m_GameView.Update(m_ActiveWorld->GetRegistry(), m_RenderTargetEntity.Handle(), false);
+		AbandonPlay(m_ActiveWorld->GetSingleton<SimulationStateSingleton>(),
+		            m_ActiveWorld->GetSingleton<InputStateSingleton>(), m_WasPlaying, m_PlaySnapshot);
+	}
+
 	bool EditorLayer::TryLoadWorldFromFile(const std::string& scenePath)
 	{
 		if (!std::filesystem::exists(scenePath))
@@ -523,6 +540,7 @@ namespace Snowstorm
 		// the sky through the transition instead of going black. ClearSceneEntities fires the OnSceneCleared
 		// hook, which resets editor selection AND drops undo history (its commands reference UUIDs in the
 		// world we're about to replace); see EditorLayer::RegisterEditorSystems.
+		EndPlayForSceneSwitch();
 		m_ActiveWorld->ClearSceneEntities();
 
 		// The old scene's components are gone: drop the meshes and shaders only it
@@ -532,6 +550,8 @@ namespace Snowstorm
 		if (!SceneSerializer::Deserialize(*m_ActiveWorld, scenePath))
 		{
 			SS_CORE_WARN("Failed to deserialize scene '{}'.", scenePath);
+			// The old scene is already gone, so keeping its path would let Save overwrite it with nothing.
+			m_ActiveScenePath.clear();
 			return false;
 		}
 
@@ -1415,6 +1435,7 @@ namespace Snowstorm
 		if (m_HasPendingNewScene && m_FramesPresented > 1)
 		{
 			m_HasPendingNewScene = false;
+			EndPlayForSceneSwitch();
 			m_ActiveWorld->ClearSceneEntities(); // OnSceneCleared hook resets selection + drops undo history
 			MatchSceneViewRenderPath();
 			m_ActiveScenePath.clear();
