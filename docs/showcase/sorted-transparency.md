@@ -6,13 +6,13 @@
 
 ## Alpha modes
 
-`MaterialAsset::Alpha` is `Opaque`, `Mask` or `Blend`, persisted as `"AlphaMode"` in `.ssmat`. The legacy boolean `"AlphaMask"` is read and never written. The GPU material layouts carry only the mask flag, set when the mode is `Mask`. `Blend` is therefore opaque in every shader consumer (shadow maps, the RT acceleration structure, the path tracer) and is told apart only on the CPU, by pipeline.
+`MaterialAsset::Alpha` is `Opaque`, `Mask` or `Blend`, persisted as `"AlphaMode"` in `.ssmat`. The legacy boolean `"AlphaMask"` is read and never written. The GPU material layouts carry only the mask flag, set when the mode is `Mask`. `Blend` is therefore opaque in the RT acceleration structure and the path tracer, and is told apart only on the CPU: by pipeline, and in raster shadow maps by how the caster is drawn.
 
-| Mode | Depth write | Sorted | Seen by shadows, RT, path tracer |
+| Mode | Depth write | Sorted | Seen by raster shadow maps, RT, path tracer |
 | --- | --- | --- | --- |
 | `Opaque` | yes | no (batched) | as a solid |
 | `Mask` | yes, alpha-tested | no (batched) | alpha-tested |
-| `Blend` | no | yes, with `render.transparent` | as a solid |
+| `Blend` | no | yes, with `render.transparent` | RT and path tracer: solid. Shadow maps: cutout with `render.transparent`, else solid |
 
 ## The pass
 
@@ -44,7 +44,8 @@ Expected, to be confirmed by eye: each pane tints the ones behind it in depth or
 
 - **Per-instance sort only.** Faces within one mesh are not ordered, and intersecting meshes cannot be ordered correctly by a single depth per instance.
 - **No velocity.** Blend writes none, so TAA and the neural upscaler smear glass over a moving background.
-- **Glass is a solid to shadows and RT.** Shadow maps, the RT acceleration structure and the path tracer treat it as opaque, so glass casts a full shadow and is invisible to traced reflections and GI as glass.
+- **No translucent shadows.** With `render.transparent` on, raster shadow maps cast `Blend` as a binary cutout: texels with `albedo.a * BaseColor.a` below `AlphaCutoff` (default 0.5) cast nothing and the rest cast solid, with no partial or tinted shadow. With it off, the shadow is solid.
+- **Glass is a solid to RT.** The RT acceleration structure and the path tracer treat it as opaque, so RT shadows are solid and glass is invisible to traced reflections and GI as glass.
 - **No quality baselines.** `quality-bench` compares against a path tracer that renders `Blend` as opaque, so keep `Blend` out of scenes with committed quality baselines.
 - **Not order-independent.** Weighted blended OIT and per-pixel linked lists are not built. Sorted alpha is the smaller subset of that design.
 

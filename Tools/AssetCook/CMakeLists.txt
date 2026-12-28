@@ -14,3 +14,7 @@ add_test(NAME assetcook_list_sponza
     COMMAND AssetCook --list --project "${SS_ENGINE_SOURCE_DIR}/Projects/Sandbox/Sandbox.ssproj")
 set_tests_properties(assetcook_list_sponza PROPERTIES PASS_REGULAR_EXPRESSION
     "meshes 25\r?\nmaterials 25\r?\ntextures 69\r?\naudio 0\r?\nshaders 1\r?\nunresolved 0\r?\n")
+
+# Compiles with the bundled dxc into the build tree: no device needed.
+add_test(NAME assetcook_shaders_sponza
+    COMMAND AssetCook --out "${CMAKE_CURRENT_BINARY_DIR}/cook-cache" --project "${SS_ENGINE_SOURCE_DIR}/Projects/Sandbox/Sandbox.ssproj")
