@@ -267,15 +267,16 @@ A permutation swap is tracked by `LitSwapState` (`Systems/ShaderReloadRule.hpp`,
 
 No steady-state frame calls `vkDeviceWaitIdle`. GPU objects retire instead: images, views, buffers, samplers, layouts,
 pipelines and acceleration structures through `RetireVulkanObject`, descriptor sets and bindless slots through their own
-frame-delayed queues. Swapchain image views are the exception, destroyed in place under the swapchain drain. A new
-drain needs a reason listed here.
+frame-delayed queues. The swapchain, its image views and the render-finished semaphores are the exception, destroyed in place under
+the swapchain drain, so an `oldSwapchain` hand-over has to retire all three. A new drain needs a reason listed here.
 
 | Drain | When | Why it stays |
 |---|---|---|
-| `VulkanContext::RecreateSwapchain` | resize, VSync toggle, OUT_OF_DATE or SUBOPTIMAL | Frame fences do not cover presentation. An `oldSwapchain` hand-over with retirement needs `VK_EXT_swapchain_maintenance1` present fences or acquire tracking ([Khronos sample](https://docs.vulkan.org/samples/latest/samples/api/swapchain_recreation/README.html)) to know when the old swapchain and its semaphores are free. Dear ImGui's Vulkan window helper drains here too. `vkDeviceWaitIdle` does not formally cover presentation either. |
+| `VulkanContext::RecreateSwapchain` | resize, VSync toggle, OUT_OF_DATE or SUBOPTIMAL | Frame fences do not cover presentation. An `oldSwapchain` hand-over with retirement needs `VK_EXT_swapchain_maintenance1` present fences or acquire tracking ([Khronos sample](https://docs.vulkan.org/samples/latest/samples/api/swapchain_recreation/README.html)) to know when the old swapchain and its semaphores are free. Dear ImGui's Vulkan window helper also drains before it rebuilds a swapchain. `vkDeviceWaitIdle` does not formally cover presentation either. |
 | `EditorLayer::CloseProject` | project switch | Safety net at a load boundary. Object lifetime does not depend on it. |
-| `Application::Run` teardown, `ShutdownImGuiBackend`, `VulkanRendererAPI::Shutdown`, `VulkanBindlessManager::Shutdown` | exit | Layers, services and the device are torn down, partly in place, so the GPU must be idle. |
+| `Application::~Application`, `ShutdownImGuiBackend`, `VulkanRendererAPI::Shutdown`, `VulkanBindlessManager::Shutdown` | exit | Layers, services and the device are torn down, partly in place, so the GPU must be idle. |
 | `vkQueueWaitIdle` in the vendored `imgui_impl_vulkan.cpp` | editor font atlas upload, first ImGui frame | Third-party code. |
+| `vkDeviceWaitIdle` in the same file (`ImGui_ImplVulkanH_CreateWindowSwapChain`, `ImGui_ImplVulkanH_DestroyWindow`) | editor panel window outside the main window (`ViewportsEnable`): detach, each size change, swapchain rebuild, close | Third-party code. |
 
 ## Loading status
 

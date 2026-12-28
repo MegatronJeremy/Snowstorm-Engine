@@ -433,9 +433,9 @@ namespace Snowstorm
 		// is appended as the graph's first passes (compute), so its dispatches run before the mesh pass that
 		// samples the maps; the graph inserts the Storage/Sampled transitions from the passes' declarations.
 		//
-		// The first bake creates the output textures and drains the GPU for it, since IBL toggled on at runtime
-		// finds prior frames in flight. A re-bake does not drain: it writes the unpublished output set
-		// (IBLOutputRing), and the views it registers take new or quarantined slots of the update-after-bind set.
+		// No bake drains the GPU. The first creates its output textures, which no frame in flight references. A
+		// re-bake writes the unpublished output set (IBLOutputRing). Views registered by either take new or
+		// quarantined slots of the update-after-bind set.
 		// Re-bake IBL when the environment changes. The maps are convolved from the sky, so a bake done
 		// against a stale environment (notably the empty/default world that renders on the first frame,
 		// before the deferred startup scene loads) leaves ambient frozen at that state: black ambient for
