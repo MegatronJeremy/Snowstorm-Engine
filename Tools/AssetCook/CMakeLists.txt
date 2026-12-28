@@ -15,6 +15,10 @@ add_test(NAME assetcook_list_sponza
 set_tests_properties(assetcook_list_sponza PROPERTIES PASS_REGULAR_EXPRESSION
     "meshes 25\r?\nmaterials 25\r?\ntextures 69\r?\naudio 0\r?\nshaders 1\r?\nunresolved 0\r?\n")
 
-# Compiles with the bundled dxc into the build tree: no device needed.
-add_test(NAME assetcook_shaders_sponza
-    COMMAND AssetCook --out "${CMAKE_CURRENT_BINARY_DIR}/cook-cache" --project "${SS_ENGINE_SOURCE_DIR}/Projects/Sandbox/Sandbox.ssproj")
+# Cooks shaders, meshes and textures into the build tree with no device, then proves a second run cooks nothing.
+set(SS_COOK_SPONZA AssetCook --out "${CMAKE_CURRENT_BINARY_DIR}/cook-cache"
+    --project "${SS_ENGINE_SOURCE_DIR}/Projects/Sandbox/Sandbox.ssproj")
+add_test(NAME assetcook_sponza COMMAND ${SS_COOK_SPONZA})
+add_test(NAME assetcook_sponza_warm COMMAND ${SS_COOK_SPONZA} --require-warm)
+set_tests_properties(assetcook_sponza PROPERTIES FIXTURES_SETUP cooked_sponza)
+set_tests_properties(assetcook_sponza_warm PROPERTIES FIXTURES_REQUIRED cooked_sponza)

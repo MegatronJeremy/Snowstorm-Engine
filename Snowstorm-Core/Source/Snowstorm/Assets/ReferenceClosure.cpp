@@ -19,6 +19,14 @@ namespace Snowstorm
 			                                                           { return c >= '0' && c <= '9'; });
 		}
 
+		// A texture whose users disagree is Unknown, so no one material decides its encoding for the others.
+		void MergeRole(std::map<uint64_t, TextureRole>& roles, const uint64_t texture, const TextureRole role)
+		{
+			const auto [it, inserted] = roles.try_emplace(texture, role);
+			if (!inserted && it->second != role)
+				it->second = TextureRole::Unknown;
+		}
+
 		struct Walker
 		{
 			const AssetRegistry& Registry;
@@ -76,8 +84,6 @@ namespace Snowstorm
 
 			void StampRole(const AssetMetadata& material, const AssetHandle texture, const TextureRole role)
 			{
-				if (texture.Value() == 0)
-					return;
 				if (!Registry.GetMetadata(texture))
 				{
 					std::string entry = "material " + material.Handle.ToString() + " (" + material.Path.generic_string() + ") names unregistered texture " + texture.ToString();
@@ -85,9 +91,7 @@ namespace Snowstorm
 						Closure.Unresolved.push_back(std::move(entry));
 				}
 				Closure.Textures.insert(texture.Value());
-				const auto [it, inserted] = Closure.TextureRoles.try_emplace(texture.Value(), role);
-				if (!inserted && it->second != role)
-					it->second = TextureRole::Unknown;
+				MergeRole(Closure.TextureRoles, texture.Value(), role);
 			}
 
 			void ReachMaterial(const AssetMetadata& meta)
@@ -103,11 +107,90 @@ namespace Snowstorm
 				}
 
 				Closure.Shaders.insert(mat.FragmentShader);
-				StampRole(meta, mat.AlbedoTexture, TextureRole::Albedo);
-				StampRole(meta, mat.EmissiveTexture, TextureRole::Albedo);
-				StampRole(meta, mat.NormalTexture, TextureRole::Normal);
-				StampRole(meta, mat.MetallicRoughnessTexture, TextureRole::Mask);
-				StampRole(meta, mat.AOTexture, TextureRole::Mask);
+				ForEachMaterialTexture(mat, [&](const AssetHandle texture, const TextureRole role, bool)
+				                       { StampRole(meta, texture, role); });
+			}
+		};
+	}
+
+	void ForEachMaterialTexture(const MaterialAsset& material,
+	                            const std::function<void(AssetHandle, TextureRole, bool srgb)>& visit)
+	{
+		const auto slot = [&visit](const AssetHandle texture, const TextureRole role, const bool srgb)
+		{
+			if (texture.Value() != 0)
+				visit(texture, role, srgb);
+		};
+		slot(material.AlbedoTexture, TextureRole::Albedo, true);
+		slot(material.EmissiveTexture, TextureRole::Albedo, true);
+		slot(material.NormalTexture, TextureRole::Normal, false);
+		slot(material.MetallicRoughnessTexture, TextureRole::Mask, false);
+		slot(material.AOTexture, TextureRole::Mask, false);
+	}
+
+	std::map<uint64_t, TextureRole> ComputeRegistryTextureRoles(const AssetRegistry& registry, const MaterialLoader& loadMaterial)
+	{
+		std::map<uint64_t, TextureRole> roles;
+		registry.Iterate([&](const AssetMetadata& meta)
+		                 {
+			MaterialAsset mat;
+			if (meta.Type != AssetType::Material || !loadMaterial(meta, mat))
+				return;
+			ForEachMaterialTexture(mat, [&roles](const AssetHandle texture, const TextureRole role, bool)
+			                       { MergeRole(roles, texture.Value(), role); }); });
+		return roles;
+	}
+
+	std::set<TextureVariantCook> PlanTextureVariants(const ReferenceClosure& closure, const AssetRegistry& registry,
+	                                                 const MaterialLoader& loadMaterial)
+	{
+		const std::map<uint64_t, TextureRole> roles = ComputeRegistryTextureRoles(registry, loadMaterial);
+		std::set<TextureVariantCook> variants;
+		std::set<uint64_t> inSlot;
+
+		const auto add = [&](const uint64_t texture, const bool srgb)
+		{
+			const auto it = roles.find(texture);
+			const TextureRole role = it != roles.end() ? it->second : TextureRole::Unknown;
+			// A known role decides the mip space itself, so both requests name one artifact.
+			const bool space = role == TextureRole::Unknown ? srgb : role == TextureRole::Albedo;
+			variants.insert({texture, role, space});
+		};
+
+		for (const uint64_t handle : closure.Materials)
+		{
+			const AssetMetadata* meta = registry.GetMetadata(AssetHandle(handle));
+			MaterialAsset mat;
+			if (!meta || !loadMaterial(*meta, mat))
+				continue; // already in closure.Unresolved
+			ForEachMaterialTexture(mat, [&](const AssetHandle texture, TextureRole, const bool srgb)
+			                       {
+				inSlot.insert(texture.Value());
+				add(texture.Value(), srgb); });
+		}
+
+		for (const uint64_t texture : closure.SpriteTextures)
+			variants.insert({texture, TextureRole::Sprite, true});
+
+		for (const uint64_t texture : closure.Textures)
+			if (!inSlot.contains(texture) && !closure.SpriteTextures.contains(texture))
+				add(texture, true);
+
+		return variants;
+	}
+
+	MaterialLoader ProjectMaterialLoader(const std::filesystem::path& assetDir)
+	{
+		return [assetDir](const AssetMetadata& meta, MaterialAsset& out)
+		{
+			const std::filesystem::path file = ResolveProjectAssetPath(assetDir, meta.Path);
+			try
+			{
+				return !file.empty() && MaterialAssetIO::Load(file, out);
+			}
+			catch (const nlohmann::json::exception&)
+			{
+				return false; // Load throws on malformed JSON
 			}
 		};
 	}
@@ -161,18 +244,7 @@ namespace Snowstorm
 		if (!registry.LoadFromFile(registryFile))
 			return false;
 
-		const MaterialLoader loader = [&assetDir](const AssetMetadata& meta, MaterialAsset& out)
-		{
-			const std::filesystem::path file = ResolveProjectAssetPath(assetDir, meta.Path);
-			try
-			{
-				return !file.empty() && MaterialAssetIO::Load(file, out);
-			}
-			catch (const nlohmann::json::exception&)
-			{
-				return false; // Load throws on malformed JSON
-			}
-		};
+		const MaterialLoader loader = ProjectMaterialLoader(assetDir);
 
 		for (const auto& scenePath : scenes)
 		{

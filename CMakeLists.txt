@@ -43,10 +43,10 @@ add_subdirectory(Snowstorm-Runtime)
 # the layout mirrors the repo rather than flattening it, and it is what retires rule 3 (the baked
 # configure-time path) for a shipped build.
 #
-# Engine/cache IS staged, so a package starts warm rather than cooking on its first launch. Shaders are
-# cooked by the stage itself (AssetCook, per staged project). Meshes and textures are whatever a previous
-# run warmed (--cook.assets fills them). The stage dir stays writable either way, so anything still cold
-# is cooked in place on first run.
+# Engine/cache IS staged, so a package starts warm rather than cooking on its first launch. Shaders, meshes
+# and textures of each staged project's StartScene are cooked by the stage itself (AssetCook), on top of
+# whatever a previous run warmed. The stage dir stays writable either way, so anything still cold (IBL,
+# assets only other scenes reach) is cooked in place on first run.
 #
 # CACHE INTERNAL, not a plain set(), because a game consuming this engine via add_subdirectory needs to
 # see it: variables set here live in the engine's directory scope and do not reach the consumer's.
@@ -113,12 +113,12 @@ add_custom_target(stage-content DEPENDS "${SS_STAGE_STAMP}")
 add_custom_target(stage)
 add_dependencies(stage stage-content)
 
-# Fails when a staged package would still run dxc for a shader the cook plans. Not part of `stage`: it
+# Fails when a staged package would still cook something the cook plans. Not part of `stage`: it
 # checks the cook, and CI runs it as a test.
 add_custom_target(stage-verify)
 add_dependencies(stage-verify stage)
 
-# Cooks a staged project's shaders into the stage's cache, with the stage as the engine root: the sources,
+# Cooks a staged project's shaders, meshes and textures into the stage's cache, with the stage as the engine root: the sources,
 # headers and dxc that key the SPIR-V are then the ones the package ships. Cooks are chained because they
 # write the same cache directory.
 function(snowstorm_stage_shaders SS_PROJECT_NAME SS_SSPROJ_NAME)
@@ -130,7 +130,7 @@ function(snowstorm_stage_shaders SS_PROJECT_NAME SS_SSPROJ_NAME)
 
     add_custom_target(stage-shaders-${SS_PROJECT_NAME}
         COMMAND ${SS_COOK}
-        COMMENT "Cooking shaders of ${SS_PROJECT_NAME} into the stage"
+        COMMENT "Cooking ${SS_PROJECT_NAME} into the stage"
         VERBATIM
     )
     add_dependencies(stage-shaders-${SS_PROJECT_NAME} AssetCook stage-content stage-project-${SS_PROJECT_NAME})
@@ -143,7 +143,7 @@ function(snowstorm_stage_shaders SS_PROJECT_NAME SS_SSPROJ_NAME)
 
     add_custom_target(stage-verify-${SS_PROJECT_NAME}
         COMMAND ${SS_COOK} --require-warm
-        COMMENT "Verifying the staged shaders of ${SS_PROJECT_NAME}"
+        COMMENT "Verifying the staged cook of ${SS_PROJECT_NAME}"
         VERBATIM
     )
     add_dependencies(stage-verify-${SS_PROJECT_NAME} stage)
