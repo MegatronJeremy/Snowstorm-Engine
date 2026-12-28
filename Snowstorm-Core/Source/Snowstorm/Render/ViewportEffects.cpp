@@ -1837,7 +1837,7 @@ namespace Snowstorm
 				// It owns its full-res storage output; on success tonemap reads that. Falls back to bilinear until
 				// its shaders finish compiling (PrepareResources false). The bilinear pass renders into
 				// SceneUpscaleTarget; the neural pass writes its own texture. PrepareResources runs HERE
-				// (graph-build time), not in the Execute lambda: a resize may drain the GPU + recreate the
+				// (graph-build time), not in the Execute lambda: a resize may recreate the
 				// bindless output view, both illegal mid-command-recording. It returns false while shaders are
 				// still compiling — then fall back to bilinear this frame. upscaler: 1 = neural spatial (LR only),
 				// 2 = neural temporal (LR + MV-warped previous neural output + motion vector). SetTemporal must

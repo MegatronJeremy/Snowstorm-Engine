@@ -27,10 +27,10 @@ namespace Snowstorm
 
 	// Runs `destroy` once every in-flight frame that could reference the resource has completed (immediately
 	// when the renderer is not running). Use in destructors of GPU objects instead of vkDeviceWaitIdle.
-	// Textures and their views retire through it too. Drains that remain on purpose: renderer/bindless shutdown and swapchain
-	// recreate (old images are re-wrapped as textures). ImmediateSubmit's fence also waits for all earlier work on the
-	// graphics queue, so work that recurs while frames are in flight goes through QueueFrameHeadWork instead. BLAS
-	// and micromap builds, texture uploads and SetData on a device-local buffer are one-off and stay immediate.
+	// Textures and their views retire through it too. The remaining device drains are listed in Render/README.md,
+	// "Device drains". ImmediateSubmit's fence also waits for all earlier work on the graphics queue, so work that
+	// recurs while frames are in flight goes through QueueFrameHeadWork instead. BLAS and micromap builds, texture
+	// uploads and SetData on a device-local buffer are one-off and stay immediate.
 	void RetireVulkanObject(std::function<void()> destroy);
 	void AdvanceVulkanRetireQueue();
 	void FlushVulkanRetireQueue();
