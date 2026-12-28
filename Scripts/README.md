@@ -76,7 +76,8 @@ neither notices a broken exact-string expectation: `PerfBenchTests` asserts the 
 writes, character for character. Run `ctest --test-dir build -C Debug --output-on-failure` (or the
 `Snowstorm-Tests` target) before pushing any change to a serialization or report format, since CI
 runs it and a green smoke run says nothing about it. The suite is one CTest entry, so each test case prints
-`[test] <name>` to stderr as it starts: after a hang, the last such line names the test.
+`[test] <name>` to stderr as it starts. CTest kills the suite after 600 s and then prints those lines, the last
+of which names the hung test. Cancelling `ctest` from outside before that loses them.
 
 ## Scene capture gate (does it LOOK right)
 

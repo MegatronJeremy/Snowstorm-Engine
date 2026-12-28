@@ -59,3 +59,5 @@ add_custom_command(TARGET Snowstorm-Tests POST_BUILD
 
 # Run the whole suite as one CTest entry (Catch2 returns non-zero on any failure).
 add_test(NAME unit COMMAND Snowstorm-Tests)
+# CTest holds a test's output until the test ends, so only its own timeout prints what a hung run wrote.
+set_tests_properties(unit PROPERTIES TIMEOUT 600)

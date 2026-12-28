@@ -22,8 +22,8 @@ namespace
 			Snowstorm::Log::Init();
 		}
 
-		// The suite is one ctest entry, so the last of these lines is what names a hung test. Flushed, since
-		// ctest kills a timed-out process and whatever is still buffered is lost.
+		// The suite is one ctest entry, so the last of these lines is what names a hung test. Flushed, since the
+		// CTest TIMEOUT that ends a hung run kills the process and whatever is still buffered is lost.
 		void testCaseStarting(const Catch::TestCaseInfo& info) override
 		{
 			std::cerr << "[test] " << info.name << std::endl;
