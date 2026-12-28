@@ -261,6 +261,26 @@
       "isa_size": 1436.0,
       "permutations": 2
     },
+    "Light2D.frag": {
+      "vgprs": 8.0,
+      "sgprs": 8.0,
+      "lds": 0.0,
+      "scratch": 0.0,
+      "vgpr_spills": 0.0,
+      "sgpr_spills": 0.0,
+      "isa_size": 312.0,
+      "permutations": 2
+    },
+    "Light2D.vert": {
+      "vgprs": 14.0,
+      "sgprs": 42.0,
+      "lds": 0.0,
+      "scratch": 0.0,
+      "vgpr_spills": 0.0,
+      "sgpr_spills": 0.0,
+      "isa_size": 440.0,
+      "permutations": 2
+    },
     "Mandelbrot.frag": {
       "vgprs": 9.0,
       "sgprs": 16.0,
@@ -512,13 +532,13 @@
       "permutations": 2
     },
     "Sprite.frag": {
-      "vgprs": 13.0,
-      "sgprs": 26.0,
+      "vgprs": 16.0,
+      "sgprs": 30.0,
       "lds": 0.0,
       "scratch": 0.0,
       "vgpr_spills": 0.0,
       "sgpr_spills": 0.0,
-      "isa_size": 432.0,
+      "isa_size": 532.0,
       "permutations": 2
     },
     "Sprite.vert": {

@@ -25,6 +25,7 @@ namespace Snowstorm
 	static_assert(sizeof(SpriteInstance) == 112, "SpriteInstance layout must match Sprite.vert.hlsl");
 
 	inline constexpr uint32_t kSpriteFlagLinear = 1u;
+	inline constexpr uint32_t kSpriteFlagLit = 2u; // multiplied by the 2D light buffer
 
 	// Texel rect (x, y, w, h; origin top-left, the order rows are stored) to the UV offset and scale the vertex
 	// stage applies to the unit quad. A zero width or height selects the whole texture. The rect clamps to the
@@ -55,6 +56,7 @@ namespace Snowstorm
 		bool FlipX = false;
 		bool FlipY = false;
 		bool Linear = false;
+		bool Lit = false;
 		int32_t Layer = 0;
 		int32_t Order = 0;
 		uint32_t Sequence = 0; // final tie-break, so equal (Layer, Order) keeps a stable order across frames
@@ -113,7 +115,7 @@ namespace Snowstorm
 			inst.Tint = d.Tint;
 			inst.UvRect = d.UvRect;
 			inst.TextureIndex = d.TextureIndex;
-			inst.Flags = d.Linear ? kSpriteFlagLinear : 0u;
+			inst.Flags = (d.Linear ? kSpriteFlagLinear : 0u) | (d.Lit ? kSpriteFlagLit : 0u);
 			out.push_back(inst);
 		}
 		return out;

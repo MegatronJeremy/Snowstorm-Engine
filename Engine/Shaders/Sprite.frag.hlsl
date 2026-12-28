@@ -1,4 +1,5 @@
-// Sprite pass, fragment stage. Unlit: the texel times the tint, blended straight-alpha over what is behind.
+// Sprite pass, fragment stage: the texel times the tint, blended straight-alpha over what is behind. A lit
+// sprite is also multiplied by the 2D light buffer at its screen position.
 // Paired with Sprite.vert.hlsl.
 
 SamplerState PointSampler : register(s1, space1);
@@ -7,6 +8,17 @@ SamplerState LinearSampler : register(s2, space1);
 Texture2D Textures[] : register(t0, space3);
 
 static const uint kSpriteFlagLinear = 1u;
+static const uint kSpriteFlagLit = 2u;
+
+// MUST match SpritePush in Sprite.vert.hlsl and SpritePass.cpp.
+struct SpritePush
+{
+	float4x4 ViewProjection;
+	uint BaseInstance;
+	uint LightTexture;    // bindless index, valid when a lit sprite is in the draw
+	float2 InvTargetSize; // 1 / size of the target the sprites draw into
+};
+[[vk::push_constant]] SpritePush gSprite;
 
 struct SpriteVSOut
 {
@@ -23,5 +35,11 @@ float4 main(SpriteVSOut i) : SV_Target0
 	const Texture2D tex = Textures[NonUniformResourceIndex(i.TextureIndex)];
 	const float4 texel = (i.Flags & kSpriteFlagLinear) != 0 ? tex.Sample(LinearSampler, i.UV)
 	                                                         : tex.Sample(PointSampler, i.UV);
-	return texel * i.Tint;
+	float4 color = texel * i.Tint;
+	if ((i.Flags & kSpriteFlagLit) != 0)
+	{
+		const Texture2D lights = Textures[gSprite.LightTexture];
+		color.rgb *= lights.SampleLevel(LinearSampler, i.PositionCS.xy * gSprite.InvTargetSize, 0).rgb;
+	}
+	return color;
 }

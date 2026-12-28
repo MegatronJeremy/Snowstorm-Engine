@@ -33,6 +33,7 @@ namespace Snowstorm::TlasRebuildRule
 		bool LastEmissiveNee = false;
 		uint32_t PendingLoads = 0;
 		uint32_t PrevPendingLoads = 0;
+		bool Forced = false; // render.as.rebuild_every_frame
 	};
 
 	[[nodiscard]] constexpr bool JustEnabled(const RebuildState& s)
@@ -61,6 +62,7 @@ namespace Snowstorm::TlasRebuildRule
 	// Evaluated only while RT is active; an inactive frame never reaches this.
 	[[nodiscard]] constexpr bool ShouldRebuild(const RebuildState& s, const bool sceneDirty)
 	{
-		return !s.BuiltOnce || JustEnabled(s) || OmmToggled(s) || EmissiveToggled(s) || Streaming(s) || sceneDirty;
+		return s.Forced || !s.BuiltOnce || JustEnabled(s) || OmmToggled(s) || EmissiveToggled(s) || Streaming(s) ||
+		       sceneDirty;
 	}
 }

@@ -16,10 +16,13 @@ struct SpriteInstance
 StructuredBuffer<SpriteInstance> Instances : register(t0, space1);
 
 // BaseInstance: several viewports share one per-frame instance buffer, and SV_InstanceID starts at 0.
+// The last two members are read by Sprite.frag, which declares the same block.
 struct SpritePush
 {
 	float4x4 ViewProjection;
 	uint BaseInstance;
+	uint LightTexture;
+	float2 InvTargetSize;
 };
 [[vk::push_constant]] SpritePush gSprite;
 
