@@ -13,6 +13,7 @@
 #include "Snowstorm/Core/Log.hpp"
 #include "Snowstorm/Render/Passes/ShadowPass.hpp"
 #include "Snowstorm/Render/RendererService.hpp"
+#include "Snowstorm/Render/SceneBounds.hpp"
 #include "Snowstorm/Render/ShadowAtlasMath.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -141,7 +142,9 @@ namespace Snowstorm
 		// Cascade fit (#58 PR 2): rendered into the cascade atlas and optionally shaded from it. Uses the first Primary
 		// perspective camera and its UNJITTERED view-projection so the fit does not shimmer with TAA jitter.
 		RendererService::SunCascadeFit cascadeFit{};
-		if (CVars::ShadowCascadeFit.Get() && haveSun && sunCasts && CVars::ShadowsRasterActive())
+		AABB casterBounds;
+		if (CVars::ShadowCascadeFit.Get() && haveSun && sunCasts && CVars::ShadowsRasterActive() &&
+		    ComputeWorldRenderableAABB(*m_World, casterBounds))
 		{
 			for (auto camView = View<CameraComponent, CameraRuntimeComponent>(); auto camEntity : camView)
 			{
@@ -153,11 +156,13 @@ namespace Snowstorm
 				const glm::mat4 invViewProj = glm::inverse(camView.get<CameraRuntimeComponent>(camEntity).ViewProjection);
 				const uint32_t tile = static_cast<uint32_t>(std::max(CVars::ShadowResolution.Get(), 1));
 				const float lambda = std::clamp(CVars::ShadowCascadeLambda.Get(), 0.0f, 1.0f);
-				// Pullback: a fraction of the far distance so tall casters behind the slice still land in the map.
+				// Pullback: the scene's diameter, the farthest a caster can be from a receiver. A longer depth
+				// range would only coarsen the depth bias.
 				cascadeFit.Fit = CascadeMath::ComputeFit(
 				    invViewProj, cam.PerspectiveNear, cam.PerspectiveFar, sunDir,
 				    static_cast<uint32_t>(std::clamp(CVars::ShadowCascadeCount.Get(), 1, 4)), lambda, tile,
-				    cam.PerspectiveFar * 0.25f, CVars::ShadowCascadeBlend.Get());
+				    2.0f * glm::length(casterBounds.Extents()), CVars::ShadowCascadeBlend.Get(),
+				    CVars::ShadowCascadeDistance.Get());
 				const glm::mat4& view = camView.get<CameraRuntimeComponent>(camEntity).View;
 				cascadeFit.ViewDepthRow = -glm::vec4(view[0][2], view[1][2], view[2][2], view[3][2]);
 				cascadeFit.Valid = true;
