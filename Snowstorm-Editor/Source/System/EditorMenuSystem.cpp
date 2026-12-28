@@ -15,9 +15,11 @@
 #include "Singletons/EditorHistorySingleton.hpp"
 #include "Snowstorm/World/World.hpp"
 #include "Snowstorm/World/Entity.hpp"
+#include "Snowstorm/World/SimulationStateSingleton.hpp"
 #include "Snowstorm/Input/InputStateSingleton.hpp"
 #include <fmt/format.h>
 
+#include "Snowstorm/Assets/AssetImport.hpp"
 #include "Snowstorm/Assets/AssetCook.hpp"
 #include "Snowstorm/Assets/AssetManagerSingleton.hpp"
 #include "Snowstorm/Project/Project.hpp"
@@ -156,7 +158,7 @@ namespace Snowstorm
 		}
 
 		// The popups are their own windows, so drawing them first only delays a menu-requested popup by a frame.
-		DrawImportModelPopup(notify);
+		DrawImportAssetPopup(notify);
 		DrawNewProjectPopup(notify);
 		DrawStartScreen(notify);
 		DrawShortcutsWindow();
@@ -180,7 +182,7 @@ namespace Snowstorm
 
 			if (ImGui::MenuItem("Open Project..."))
 			{
-				if (const std::filesystem::path ssprojPath = FileDialog::OpenFile({{"Snowstorm Project", "ssproj"}}); !ssprojPath.empty() && cmds.OpenProject)
+				if (const std::filesystem::path ssprojPath = FileDialog::OpenFile({{"Snowstorm Project", {"ssproj"}}}); !ssprojPath.empty() && cmds.OpenProject)
 				{
 					OpenProject(cmds, notify, ssprojPath);
 				}
@@ -445,15 +447,30 @@ namespace Snowstorm
 	void EditorMenuSystem::OpenSceneAction(EditorNotificationsSingleton& notify)
 	{
 		auto& cmds = SingletonView<EditorCommandsSingleton>();
-		if (const std::filesystem::path path = FileDialog::OpenFile({{"Snowstorm Scene", "world"}}, ScenesDirectory());
+		if (const std::filesystem::path path = FileDialog::OpenFile({{"Snowstorm Scene", {"world"}}}, ScenesDirectory());
 		    !path.empty() && cmds.OpenScene)
 		{
 			notify.PushResult(cmds.OpenScene(path.string()), "Opened " + path.filename().string(), "Failed to open scene");
 		}
 	}
 
+	// The possessed play world holds things the scene file must not, such as a spawned camera.
+	bool EditorMenuSystem::RefuseSaveWhilePossessing(EditorNotificationsSingleton& notify)
+	{
+		if (!SingletonView<SimulationStateSingleton>().IsPossessing())
+		{
+			return false;
+		}
+		notify.Push("Stop play to save the scene", EditorToastType::Warning);
+		return true;
+	}
+
 	void EditorMenuSystem::SaveSceneAction(EditorNotificationsSingleton& notify)
 	{
+		if (RefuseSaveWhilePossessing(notify))
+		{
+			return;
+		}
 		auto& cmds = SingletonView<EditorCommandsSingleton>();
 		// An untitled scene (fresh New Scene) has no file yet, so Save falls through to Save As — the native
 		// "where to save" dialog — instead of failing with "no active scene path" (standard editor behavior).
@@ -470,15 +487,19 @@ namespace Snowstorm
 
 	void EditorMenuSystem::SaveSceneAsAction(EditorNotificationsSingleton& notify)
 	{
+		if (RefuseSaveWhilePossessing(notify))
+		{
+			return;
+		}
 		auto& cmds = SingletonView<EditorCommandsSingleton>();
-		if (const std::filesystem::path path = FileDialog::SaveFile({{"Snowstorm Scene", "world"}}, ScenesDirectory());
+		if (const std::filesystem::path path = FileDialog::SaveFile({{"Snowstorm Scene", {"world"}}}, ScenesDirectory());
 		    !path.empty() && cmds.SaveSceneAs)
 		{
 			notify.PushResult(cmds.SaveSceneAs(path.string()), "Saved " + path.filename().string(), "Save failed");
 		}
 	}
 
-	void EditorMenuSystem::DrawImportModelPopup(EditorNotificationsSingleton& notify)
+	void EditorMenuSystem::DrawImportAssetPopup(EditorNotificationsSingleton& notify)
 	{
 		OpenRequestedPopup(m_ShowImportPopup, "Import Asset");
 		CenterNextWindow();
@@ -493,21 +514,7 @@ namespace Snowstorm
 		ImGui::SameLine();
 		if (ImGui::Button("..."))
 		{
-			if (const std::filesystem::path picked = FileDialog::OpenFile(
-			        {{"Wavefront OBJ", "obj"},
-			         {"FBX", "fbx"},
-			         {"glTF", "gltf"},
-			         {"glTF Binary", "glb"},
-			         {"PNG", "png"},
-			         {"JPEG", "jpg"},
-			         {"JPEG", "jpeg"},
-			         {"TGA", "tga"},
-			         {"BMP", "bmp"},
-			         {"Material", "ssmat"},
-			         {"HLSL Shader", "hlsl"},
-			         {"WAV", "wav"},
-			         {"FLAC", "flac"},
-			         {"MP3", "mp3"}});
+			if (const std::filesystem::path picked = FileDialog::OpenFile(ImportFileDialogFilters());
 			    !picked.empty())
 			{
 				const std::string pickedStr = picked.string();
@@ -648,7 +655,7 @@ namespace Snowstorm
 		ImGui::SameLine();
 		if (ImGui::Button("Open Project...", ImVec2(150.0f, 0.0f)) && cmds.OpenProject)
 		{
-			if (const std::filesystem::path p = FileDialog::OpenFile({{"Snowstorm Project", "ssproj"}}); !p.empty() && OpenProject(cmds, notify, p))
+			if (const std::filesystem::path p = FileDialog::OpenFile({{"Snowstorm Project", {"ssproj"}}}); !p.empty() && OpenProject(cmds, notify, p))
 			{
 				ImGui::CloseCurrentPopup();
 			}

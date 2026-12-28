@@ -91,6 +91,30 @@ namespace Snowstorm
 		return kExtensions;
 	}
 
+	std::vector<FileDialogFilter> ImportFileDialogFilters()
+	{
+		std::vector<FileDialogFilter> filters = {{"All supported", {}},
+		                                         {"Models", {}},
+		                                         {"Textures", {}},
+		                                         {"Materials", {}},
+		                                         {"Shaders", {}},
+		                                         {"Audio", {}}};
+		constexpr std::array types = {AssetType::Mesh, AssetType::Texture, AssetType::Material, AssetType::Shader,
+		                              AssetType::Audio};
+		for (const ExtensionRow& row : kRows)
+		{
+			const auto type = std::find(types.begin(), types.end(), row.Type);
+			if (type == types.end())
+			{
+				continue;
+			}
+			const std::string extension = row.Ext + 1; // without the dot
+			filters.front().Extensions.push_back(extension);
+			filters[1 + std::distance(types.begin(), type)].Extensions.push_back(extension);
+		}
+		return filters;
+	}
+
 	std::filesystem::path DefaultImportFolder(const AssetType type)
 	{
 		switch (type)

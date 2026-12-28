@@ -7,6 +7,11 @@
 
 namespace Snowstorm
 {
+	// For possessed play in a scene without a Primary camera: creates one at SelectSpawnPose, with the editor
+	// camera's pose as the fallback and its lens. The entity is ordinary scene content, so Stop drops it with
+	// the rest of the play world. Returns entt::null when the scene already has a Primary camera.
+	entt::entity SpawnPlayCameraIfNone(World& world, entt::entity editorCamera);
+
 	// Points the scene's Primary camera (FindScenePrimaryCamera) at a viewport while the game view is wanted, and
 	// hands the viewport back after. It only rewrites CameraTargetComponent and CameraVisibilityComponent, so
 	// ResolveViewportCamera stays the one answer for render, gizmos and the fly controller.

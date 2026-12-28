@@ -1440,6 +1440,11 @@ namespace Snowstorm
 			if (playing && !m_WasPlaying)
 			{
 				m_PlaySnapshot = SceneSerializer::SerializeToString(*m_ActiveWorld);
+				// After the snapshot, so Stop's restore removes it.
+				if (m_ActiveWorld->GetSingleton<SimulationStateSingleton>().IsPossessing())
+				{
+					SpawnPlayCameraIfNone(*m_ActiveWorld, FindEditorCamera().Handle());
+				}
 			}
 			else if (!playing && m_WasPlaying)
 			{
