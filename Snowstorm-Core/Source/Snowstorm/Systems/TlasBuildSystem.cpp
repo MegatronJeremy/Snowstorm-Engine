@@ -127,7 +127,9 @@ namespace Snowstorm
 		state.PrevPendingLoads = m_PrevPendingLoads;
 		m_PrevPendingLoads = pendingLoads;
 
-		// Rebuild when the scene changed OR RT just turned on OR render.omm or emissive NEE toggled OR assets are still streaming
+		state.Forced = CVars::AsRebuildEveryFrame.Get();
+
+		// Rebuild when forced OR the scene changed OR RT just turned on OR render.omm or emissive NEE toggled OR assets are still streaming
 		// (the scene's per-frame dirty flags were consumed on prior frames, so a plain dirty-check would miss
 		// those edges).
 		if (!TlasRebuildRule::ShouldRebuild(state, IsSceneDirtyThisFrame()))

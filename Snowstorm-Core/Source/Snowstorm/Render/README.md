@@ -25,7 +25,12 @@ device drain to protect the descriptor or the tables it overwrites (#11). A rebu
 uploads (`VulkanBuffer::SetDataAtFrameStart`) queue their commands with `QueueFrameHeadWork`, and `BeginFrame` records
 them at the head of the next frame's graphics command buffer with one barrier to compute and fragment reads (GPU scope
 `SceneRTUpdate`). The queue keeps one entry per owner, so a skipped frame neither loses nor accumulates builds. The
-TLAS instance and scratch buffers exist per frame slot. BLAS and micromap builds stay immediate (once per mesh). Binding 2 cannot be `UPDATE_AFTER_BIND`, hence `SetAccelerationStructure` only
+TLAS instance and scratch buffers exist per frame slot, and a table upload's staging buffer lives only until its frame
+completes. BLAS and micromap builds stay immediate (once per mesh). Their submits end without a barrier, so the
+recorded head work opens with an AS write to AS read one for the TLAS build. `render.as.rebuild_every_frame` rebuilds
+on every frame, which makes the cost of a mesh drag measurable headless.
+
+Binding 2 cannot be `UPDATE_AFTER_BIND`, hence `SetAccelerationStructure` only
 records the handle and `AdvanceFrame` writes it into the current slot's set after that slot's fence wait. Textures and
 cubes are written to every set at once. Data that a rebuild rewrites and shaders read by device address (the RT
 geometry table, the emissive triangle list) lives in a `FrameSlotRing`, since validation cannot see a hazard on such a

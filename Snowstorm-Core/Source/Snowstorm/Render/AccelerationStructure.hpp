@@ -89,9 +89,10 @@ namespace Snowstorm
 
 		// (Re)build the TLAS from the given instances. The new handle exists on return, and the build is recorded
 		// at the head of the next begun frame, so only that frame's passes and later ones may trace it. A call
-		// before then replaces the queued build. Empty instance list => an empty (but valid) TLAS. A full rebuild each call: the scene's
-		// instance count is small and TlasBuildSystem only calls this when the scene actually changed, so the
-		// cost is negligible; incremental refit (UPDATE mode) is a deferred optimization, not needed here.
+		// before then replaces the queued build. Empty instance list => an empty (but valid) TLAS. A full rebuild
+		// each call: the scene's instance count is small and TlasBuildSystem only calls this when the scene
+		// actually changed, so the cost is negligible; incremental refit (UPDATE mode) is a deferred
+		// optimization, not needed here.
 		virtual void Build(const std::vector<TLASInstance>& instances) = 0;
 
 		[[nodiscard]] virtual uint32_t GetInstanceCount() const = 0;

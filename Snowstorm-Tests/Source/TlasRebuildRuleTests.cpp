@@ -122,3 +122,10 @@ TEST_CASE("TlasRebuildRule: an emissive-NEE toggle rebuilds a built scene", "[tl
 	s.BuiltOnce = false;
 	CHECK_FALSE(EmissiveToggled(s));
 }
+
+TEST_CASE("TlasRebuildRule: a forced rebuild ignores a clean scene", "[tlas]")
+{
+	RebuildState s = Steady();
+	s.Forced = true;
+	CHECK(ShouldRebuild(s, false));
+}
