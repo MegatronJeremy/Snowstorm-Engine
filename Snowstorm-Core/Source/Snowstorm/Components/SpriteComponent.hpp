@@ -33,6 +33,8 @@ namespace Snowstorm
 		int32_t Layer = 0;
 		int32_t Order = 0;
 		SpriteFilter Filter = SpriteFilter::Nearest;
+		// Multiplied by the 2D lights (Light2DComponent) where it draws. Off keeps the texel as authored.
+		bool Lit = false;
 
 		// Runtime only (not reflected, so never serialized): resolved from Texture by SpriteResolveSystem, or
 		// set by game code. ResolvedFrom is the asset View came from, 0 when game code set it, so clearing

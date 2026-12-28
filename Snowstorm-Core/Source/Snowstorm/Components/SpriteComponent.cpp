@@ -24,7 +24,8 @@ namespace Snowstorm
 		    .property("FlipY", &SpriteComponent::FlipY)
 		    .property("Layer", &SpriteComponent::Layer)
 		    .property("Order", &SpriteComponent::Order)
-		    .property("Filter", &SpriteComponent::Filter);
+		    .property("Filter", &SpriteComponent::Filter)
+		    .property("Lit", &SpriteComponent::Lit);
 	}
 
 	AUTO_REGISTER_COMPONENT(SpriteComponent);

@@ -30,6 +30,7 @@ CORE = "Snowstorm-Core/Source/Snowstorm/"
 # C++ struct -> (hpp holding the static_assert, hlsl file, HLSL struct name, packing rule)
 TABLE = {
     "SpriteInstance": (CORE + "Render/SpriteBatch.hpp", "Engine/Shaders/Sprite.vert.hlsl", "SpriteInstance", "std430"),
+    "Light2DInstance": (CORE + "Render/Light2DMath.hpp", "Engine/Shaders/Light2D.vert.hlsl", "Light2DInstance", "std430"),
     "GeometryRecord": (CORE + "Systems/ReflectionGeometrySingleton.hpp", "Engine/Shaders/Include/RTGeometry.hlsli", "GeoRecord", "std430v3"),
     "GPUDirectionalLight": (CORE + "Lighting/LightingUniforms.hpp", "Engine/Shaders/Include/Engine.hlsli", "DirectionalLight", "cbuffer"),
     "GPUDirShadow": (CORE + "Lighting/LightingUniforms.hpp", "Engine/Shaders/Include/Engine.hlsli", "DirShadow", "cbuffer"),

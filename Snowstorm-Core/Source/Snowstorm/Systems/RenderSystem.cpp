@@ -14,6 +14,7 @@
 #include "Snowstorm/Components/MeshComponent.hpp"
 #include "Snowstorm/Components/PrevTransformComponent.hpp"
 #include "Snowstorm/Components/RenderTargetComponent.hpp"
+#include "Snowstorm/Components/Light2DComponent.hpp"
 #include "Snowstorm/Components/SpriteComponent.hpp"
 #include "Snowstorm/Components/TransformComponent.hpp"
 #include "Snowstorm/Components/ViewportComponent.hpp"
@@ -32,6 +33,7 @@
 #include "Snowstorm/Render/RendererService.hpp"
 #include "Snowstorm/Render/RenderTarget.hpp"
 #include "Snowstorm/Render/SceneBounds.hpp"
+#include "Snowstorm/Render/Light2DMath.hpp"
 #include "Snowstorm/Render/SpriteBatch.hpp"
 #include "Snowstorm/Render/VelocityPolicy.hpp"
 #include "Snowstorm/Render/Texture.hpp"
@@ -753,6 +755,7 @@ namespace Snowstorm
 		}
 
 		std::vector<SpriteDraw> draws;
+		bool anyLit = false;
 		for (const auto e : View<const TransformComponent, const SpriteComponent>())
 		{
 			const auto& sprite = fc.Reg.Read<SpriteComponent>(e);
@@ -770,6 +773,7 @@ namespace Snowstorm
 			d.FlipX = sprite.FlipX;
 			d.FlipY = sprite.FlipY;
 			d.Linear = sprite.Filter == SpriteFilter::Linear;
+			d.Lit = sprite.Lit;
 			d.Layer = sprite.Layer;
 			d.Order = sprite.Order;
 			d.Sequence = static_cast<uint32_t>(entt::to_integral(e));
@@ -778,6 +782,7 @@ namespace Snowstorm
 				continue;
 			}
 			d.TextureIndex = sprite.View->GetGlobalBindlessIndex();
+			anyLit = anyLit || d.Lit;
 			draws.push_back(d);
 		}
 
@@ -811,11 +816,22 @@ namespace Snowstorm
 		const glm::mat4 viewProjection = cam.Rt->ViewProjection;
 		const uint32_t frameIndex = fc.FrameIndex;
 
+		SpritePass::LightBuffer lights;
+		std::vector<RenderGraph::ResourceAccess> reads;
+		if (anyLit)
+		{
+			const Ref<Texture> buffer = AddLights2D(fc, viewProjection, passSuffix, desc.Width, desc.Height);
+			lights.TextureIndex = m_Light2DPass.GetBindlessIndex(passSuffix);
+			lights.InvTargetSize = 1.0f / glm::vec2(desc.Width, desc.Height);
+			reads.push_back({buffer, RenderGraph::AccessState::Sampled});
+		}
+
 		fc.Graph.AddPass({.Name = "Sprites" + passSuffix,
 		                  .Target = target,
-		                  .Execute = [this, frameIndex, frameCounter, viewProjection, batch, format](CommandContext& c)
+		                  .Reads = std::move(reads),
+		                  .Execute = [this, frameIndex, frameCounter, viewProjection, batch, format, lights](CommandContext& c)
 		                  {
-			                  m_SpritePass.Draw(c, frameIndex, frameCounter, viewProjection, batch, format);
+			                  m_SpritePass.Draw(c, frameIndex, frameCounter, viewProjection, batch, format, lights);
 		                  }});
 
 		if (pixelFrame)
@@ -841,6 +857,37 @@ namespace Snowstorm
 				}
 			}
 		}
+	}
+
+	Ref<Texture> RenderSystem::AddLights2D(FrameContext& fc, const glm::mat4& viewProjection, const std::string& passSuffix,
+	                                       const uint32_t width, const uint32_t height)
+	{
+		std::vector<Light2DDraw> lights;
+		for (const auto e : View<const TransformComponent, const Light2DComponent>())
+		{
+			const auto& light = fc.Reg.Read<Light2DComponent>(e);
+			Light2DDraw d;
+			d.Type = light.Type;
+			d.Position = glm::vec3(fc.Reg.Read<TransformComponent>(e).GetTransformMatrix()[3]);
+			d.Color = light.Color;
+			d.Intensity = light.Intensity;
+			d.Radius = light.Radius;
+			d.Falloff = light.Falloff;
+			d.Sequence = static_cast<uint32_t>(entt::to_integral(e));
+			lights.push_back(d);
+		}
+
+		const Light2DFrame frame = GatherLights2D(std::move(lights), viewProjection,
+		                                          static_cast<uint32_t>(std::max(CVars::Lights2DMax.Get(), 0)));
+		if (frame.Dropped > 0 && !m_Warned2DLightCap)
+		{
+			SS_CORE_WARN("{} 2D point lights in view exceed render.lights2d.max and are dropped", frame.Dropped);
+			m_Warned2DLightCap = true;
+		}
+
+		const float scale = CVars::Lights2DScale.Get();
+		return m_Light2DPass.AddToGraph(fc.Graph, passSuffix, fc.FrameIndex, fc.Renderer.GetFrameCounter(), viewProjection,
+		                                frame, Light2DBufferExtent(width, scale), Light2DBufferExtent(height, scale));
 	}
 
 	void RenderSystem::DrawVisibleMeshes(FrameContext& fc, const CameraPick& cam,
@@ -1052,6 +1099,6 @@ namespace Snowstorm
 
 	void RenderSystem::DeclareAccess(SystemAccess& a) const
 	{
-		a.ReadComponents<ViewportComponent, RenderTargetComponent, TransformComponent, CameraComponent, CameraTargetComponent, CameraRuntimeComponent, CameraVisibilityComponent, MeshComponent, MaterialComponent, VisibilityComponent, CameraPathComponent, SpriteComponent>().WriteResources<RendererService, AssetManagerSingleton, ReflectionGeometrySingleton>().ReadResources<ShaderLibrary>();
+		a.ReadComponents<ViewportComponent, RenderTargetComponent, TransformComponent, CameraComponent, CameraTargetComponent, CameraRuntimeComponent, CameraVisibilityComponent, MeshComponent, MaterialComponent, VisibilityComponent, CameraPathComponent, SpriteComponent, Light2DComponent>().WriteResources<RendererService, AssetManagerSingleton, ReflectionGeometrySingleton>().ReadResources<ShaderLibrary>();
 	}
 }

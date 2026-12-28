@@ -1,0 +1,425 @@
+{
+ "Entities": [
+  {
+   "Name": "Main Camera",
+   "UUID": "1697955810757244958",
+   "Components": {
+    "Snowstorm::CameraComponent": {
+     "Projection": "Orthographic",
+     "RenderPath": "Canvas2D",
+     "BackgroundColor": [
+      0.02,
+      0.03,
+      0.08,
+      1.0
+     ],
+     "OrthographicSize": 10.0,
+     "OrthographicNear": -10.0,
+     "OrthographicFar": 10.0,
+     "PixelsPerUnit": 16.0,
+     "ReferenceResolution": [
+      320.0,
+      180.0
+     ],
+     "Primary": true
+    },
+    "Snowstorm::TransformComponent": {
+     "Position": [
+      0.0,
+      0.0,
+      5.0
+     ],
+     "Rotation": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "Scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
+  },
+  {
+   "Name": "Ambient",
+   "UUID": "3100000000000000001",
+   "Components": {
+    "Snowstorm::Light2DComponent": {
+     "Type": "Global",
+     "Color": [
+      0.35,
+      0.42,
+      0.75
+     ],
+     "Intensity": 0.22,
+     "Radius": 5.0,
+     "Falloff": 1.0
+    },
+    "Snowstorm::TransformComponent": {
+     "Position": [
+      0,
+      0,
+      0.0
+     ],
+     "Rotation": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "Scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
+  },
+  {
+   "Name": "Torch",
+   "UUID": "3100000000000000002",
+   "Components": {
+    "Snowstorm::Light2DComponent": {
+     "Type": "Point",
+     "Color": [
+      1.0,
+      0.6,
+      0.25
+     ],
+     "Intensity": 1.6,
+     "Radius": 7.0,
+     "Falloff": 1.6
+    },
+    "Snowstorm::TransformComponent": {
+     "Position": [
+      -3.5,
+      1.0,
+      0.0
+     ],
+     "Rotation": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "Scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
+  },
+  {
+   "Name": "Crystal",
+   "UUID": "3100000000000000003",
+   "Components": {
+    "Snowstorm::Light2DComponent": {
+     "Type": "Point",
+     "Color": [
+      0.25,
+      0.6,
+      1.0
+     ],
+     "Intensity": 1.1,
+     "Radius": 4.5,
+     "Falloff": 1.0
+    },
+    "Snowstorm::TransformComponent": {
+     "Position": [
+      5.0,
+      -2.5,
+      0.0
+     ],
+     "Rotation": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "Scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
+  },
+  {
+   "Name": "Wall",
+   "UUID": "3100000000000000004",
+   "Components": {
+    "Snowstorm::SpriteComponent": {
+     "Texture": "12465655103903380530",
+     "Size": [
+      20.0,
+      11.25
+     ],
+     "Pivot": [
+      0.5,
+      0.5
+     ],
+     "Tint": [
+      0.55,
+      0.5,
+      0.48,
+      1.0
+     ],
+     "FlipX": false,
+     "FlipY": false,
+     "Layer": -2,
+     "Order": 0,
+     "Filter": "Nearest",
+     "Lit": true
+    },
+    "Snowstorm::TransformComponent": {
+     "Position": [
+      0,
+      0,
+      0.0
+     ],
+     "Rotation": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "Scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
+  },
+  {
+   "Name": "Crate",
+   "UUID": "3100000000000000005",
+   "Components": {
+    "Snowstorm::SpriteComponent": {
+     "Texture": "12465655103903380530",
+     "Size": [
+      3.0,
+      3.0
+     ],
+     "Pivot": [
+      0.5,
+      0.5
+     ],
+     "Tint": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "FlipX": false,
+     "FlipY": false,
+     "Layer": 0,
+     "Order": 0,
+     "Filter": "Nearest",
+     "Lit": true
+    },
+    "Snowstorm::TransformComponent": {
+     "Position": [
+      -6.0,
+      -2.0,
+      0.0
+     ],
+     "Rotation": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "Scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
+  },
+  {
+   "Name": "Crate Far",
+   "UUID": "3100000000000000006",
+   "Components": {
+    "Snowstorm::SpriteComponent": {
+     "Texture": "12465655103903380530",
+     "Size": [
+      3.0,
+      3.0
+     ],
+     "Pivot": [
+      0.5,
+      0.5
+     ],
+     "Tint": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "FlipX": false,
+     "FlipY": false,
+     "Layer": 0,
+     "Order": 0,
+     "Filter": "Nearest",
+     "Lit": true
+    },
+    "Snowstorm::TransformComponent": {
+     "Position": [
+      0.5,
+      -2.0,
+      0.0
+     ],
+     "Rotation": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "Scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
+  },
+  {
+   "Name": "Logo Lit",
+   "UUID": "3100000000000000007",
+   "Components": {
+    "Snowstorm::SpriteComponent": {
+     "Texture": "5408720500040009833",
+     "Size": [
+      3.0,
+      3.0
+     ],
+     "Pivot": [
+      0.5,
+      0.5
+     ],
+     "Tint": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "FlipX": false,
+     "FlipY": false,
+     "Layer": 1,
+     "Order": 0,
+     "Filter": "Linear",
+     "Lit": true
+    },
+    "Snowstorm::TransformComponent": {
+     "Position": [
+      3.5,
+      1.5,
+      0.0
+     ],
+     "Rotation": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "Scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
+  },
+  {
+   "Name": "Torch Flame",
+   "UUID": "3100000000000000008",
+   "Components": {
+    "Snowstorm::SpriteComponent": {
+     "Texture": "5408720500040009833",
+     "Size": [
+      0.8,
+      0.8
+     ],
+     "Pivot": [
+      0.5,
+      0.5
+     ],
+     "Tint": [
+      1.0,
+      0.75,
+      0.35,
+      1.0
+     ],
+     "FlipX": false,
+     "FlipY": false,
+     "Layer": 2,
+     "Order": 0,
+     "Filter": "Linear",
+     "Lit": false
+    },
+    "Snowstorm::TransformComponent": {
+     "Position": [
+      -3.5,
+      1.0,
+      0.0
+     ],
+     "Rotation": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "Scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
+  },
+  {
+   "Name": "HUD Unlit",
+   "UUID": "3100000000000000009",
+   "Components": {
+    "Snowstorm::SpriteComponent": {
+     "Texture": "5408720500040009833",
+     "Size": [
+      1.6,
+      1.6
+     ],
+     "Pivot": [
+      0.5,
+      0.5
+     ],
+     "Tint": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "FlipX": false,
+     "FlipY": false,
+     "Layer": 3,
+     "Order": 0,
+     "Filter": "Linear",
+     "Lit": false
+    },
+    "Snowstorm::TransformComponent": {
+     "Position": [
+      8.6,
+      4.3,
+      0.0
+     ],
+     "Rotation": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "Scale": [
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   }
+  }
+ ],
+ "Scene": "Sprites-Lit"
+}
