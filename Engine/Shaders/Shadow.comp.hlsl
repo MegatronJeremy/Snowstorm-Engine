@@ -255,7 +255,7 @@ bool SelectLight(uint2 px, float3 positionWS, float3 N, float3 V, float roughnes
 }
 
 // Trace one (optionally area-jittered) shadow ray toward the chosen light. Returns visibility (1 = lit).
-// outHitT = distance to the nearest occluder on a hit (world units, for the SIGMA-style penumbra-aware
+// outHitT = distance to the first occluder found on a hit (world units, for the SIGMA-style penumbra-aware
 // denoiser kernel), or -1 on a miss (no occluder -> excluded from the mean).
 float TraceShadow(uint2 px, uint frame, uint dimBase, float3 positionWS, float3 N, float3 L, float tMax, float coneCos, out float outHitT)
 {
@@ -285,7 +285,9 @@ float TraceShadow(uint2 px, uint frame, uint dimBase, float3 positionWS, float3 
 	ray.TMin = 0.0;
 	ray.TMax = tMax;
 
-	// ACCEPT_FIRST_HIT: a shadow ray only needs "is anything in the way". Opaque geometry auto-commits; masked
+	// ACCEPT_FIRST_HIT, although outHitT sizes the denoiser's penumbra kernel: the first hit found is not always the
+	// nearest, so the kernel can be too wide where occluders overlap along a ray. That is accepted because tracing to
+	// the closest hit costs far more than a blur-width guide is worth. Opaque geometry auto-commits. Masked
 	// (glTF MASK / FORCE_NON_OPAQUE) instances surface as candidates and are ALPHA-TESTED so a cutout texel
 	// (foliage leaf gap, chain link) lets the ray through instead of casting a solid shadow. Previously this used
 	// RAY_FLAG_CULL_NON_OPAQUE + a single Proceed(), which discarded ALL cutout geometry -> foliage/thin cutout
@@ -303,7 +305,7 @@ float TraceShadow(uint2 px, uint frame, uint dimBase, float3 positionWS, float3 
 	}
 	if (q.CommittedStatus() == COMMITTED_TRIANGLE_HIT)
 	{
-		outHitT = q.CommittedRayT(); // nearest occluder distance -> penumbra size guide
+		outHitT = q.CommittedRayT(); // an occluder's distance -> penumbra size guide
 		return 0.0;                  // shadowed
 	}
 	outHitT = -1.0; // no occluder
@@ -364,7 +366,7 @@ void main(uint3 id : SV_DispatchThreadID)
 	// shifts the highlight hue correctly. Denoising the specular RADIANCE instead blurred sharp glossy highlights.
 	float3 specShadowed = float3(0, 0, 0);
 	float3 specUnshadowed = float3(0, 0, 0);
-	float hitTSum = 0.0;  // sum of nearest-occluder distances over the OCCLUDED rays (world units)
+	float hitTSum = 0.0;  // sum of occluder distances over the OCCLUDED rays (world units)
 	uint hitCount = 0u;   // how many rays hit — the mean is over hits only (misses carry no penumbra info)
 	[loop] for (uint s = 0; s < rayCount; ++s)
 	{
@@ -421,7 +423,7 @@ void main(uint3 id : SV_DispatchThreadID)
 	specVis.r = (specUnshadowed.r > 1e-8) ? saturate(specShadowed.r / specUnshadowed.r) : 1.0;
 	specVis.g = (specUnshadowed.g > 1e-8) ? saturate(specShadowed.g / specUnshadowed.g) : 1.0;
 	specVis.b = (specUnshadowed.b > 1e-8) ? saturate(specShadowed.b / specUnshadowed.b) : 1.0;
-	// Mean nearest-occluder distance (world units) over the occluded rays, 0 when fully lit (no occluder). The
+	// Mean occluder distance (world units) over the occluded rays, 0 when fully lit (no occluder). The
 	// SIGMA-style denoiser reads this from .a to size the à-trous kernel — near occluder (small) => sharp contact
 	// shadow, far occluder (large) => wide soft penumbra. Noisy at few rays but spatially smooth + the denoiser
 	// only uses it as a monotonic penumbra proxy.
