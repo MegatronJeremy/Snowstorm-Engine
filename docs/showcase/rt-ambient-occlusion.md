@@ -12,7 +12,7 @@ Thesis capture, a deliberate crop: occlusion happens where geometry encloses geo
 
 ## Technique
 
-Per pixel, `render.ao.rays` (default 2) cosine-weighted hemisphere rays, rotated per pixel and frame by interleaved gradient noise, are traced inline against the scene TLAS with `RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH`, limited to `render.ao.radius` (default 0.5). A hit contributes `1 - saturate(t / radius)`, so nearer occluders darken more. `render.ao.intensity` scales the result. Cutout geometry is alpha-tested in the shader as for shadows.
+Per pixel, `render.ao.rays` (default 2) cosine-weighted hemisphere rays, rotated per pixel and frame by interleaved gradient noise, are traced inline against the scene TLAS for the closest hit, limited to `render.ao.radius` (default 0.5). A hit contributes `1 - saturate(t / radius)`, so nearer occluders darken more. `render.ao.intensity` scales the result. Cutout geometry is alpha-tested in the shader as for shadows.
 
 The trace runs at `render.ao.scale` (default 0.5, a quarter of the pixels), then:
 
@@ -31,6 +31,8 @@ Hit-distance guidance in the a-trous (`render.ao.denoise.hitdist`) is off by def
 The isolated occlusion term, `1 - AO` at a gain of 4 on both sides, so bright is occluded. SSAO resolves a thin rim where surfaces meet in the depth buffer, which is all the depth buffer holds. The traced term gives drapes, vault soffits and foliage occlusion with body, because the occluder need not be on screen. Read it structurally: the raw stochastic buffer does not reproduce bit for bit, and two captures of one configuration differed by a mean of 3.8 of 255 against 8.8 between the techniques (thesis measurement).
 
 ## Quality against the path tracer
+
+The RT AO rows here and under Cost were measured with rays that stopped at the first hit, not the closest one.
 
 Source: committed baselines `Scripts/quality-baseline/<adapter>/{atrium,floor,gallery}__{raster,ssao,rtao}.json`, commit `1fab18e`, 2026-08-30. Mean over the three Sponza viewpoints. FLIP lower is better, PSNR and SSIM higher.
 

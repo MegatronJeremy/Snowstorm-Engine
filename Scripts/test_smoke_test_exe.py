@@ -75,6 +75,13 @@ def test_sprite_atlas_target_listed_and_scene_valid():
     assert any(r[0] + r[2] == 2560 and r[1] + r[3] == 1664 for r in rects)
 
 
+def test_staged_shader_problem():
+    line = "[info] Shader stages: 0 cooked, {} cached, {} compiled by dxc"
+    assert st.staged_shader_problem(line.format(40, 0)) is None
+    assert "2 shader stage(s)" in st.staged_shader_problem(line.format(38, 2))
+    assert "could not be counted" in st.staged_shader_problem("[info] frames done")
+
+
 if __name__ == "__main__":
     failed = 0
     for n, f in sorted(globals().items()):

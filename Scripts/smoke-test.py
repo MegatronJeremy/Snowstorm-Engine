@@ -70,6 +70,8 @@ TARGETS = [
      "Projects/Sandbox/assets/scenes/Sprites.world", {}),
     ("SpriteAtlas", "Snowstorm-Runtime/{config}/Snowstorm-Runtime.exe",
      "Projects/Sandbox/assets/scenes/SpriteAtlas.world", {}),
+    ("SpritesLit", "Snowstorm-Runtime/{config}/Snowstorm-Runtime.exe",
+     "Projects/Sandbox/assets/scenes/Sprites-Lit.world", {}),
     ("Emitters", "Snowstorm-Runtime/{config}/Snowstorm-Runtime.exe",
      "Projects/Sandbox/assets/scenes/Emitters.world",
      {"SS_RENDER_PATHTRACE": "1", "SS_RENDER_PATHTRACE_EMISSIVENEE": "1"}),
@@ -229,7 +231,7 @@ def run_target(name: str, exe: Path, cwd: Path, frames: int, timeout: int,
                warnings_fail: bool, layer_path: Path | None, strict: bool,
                scene: str | None, max_frame_ms: int, vsync_stress: int,
                extra_env: dict[str, str], project: str | None = None,
-               stall: int = DEFAULT_STALL_SECONDS) -> bool:
+               stall: int = DEFAULT_STALL_SECONDS, require_cooked_shaders: bool = False) -> bool:
     print(f"\n=== {name} :: {exe.name} ===")
     if not exe.exists():
         print(f"  FAIL: executable not found at {exe}")
@@ -303,9 +305,25 @@ def run_target(name: str, exe: Path, cwd: Path, frames: int, timeout: int,
         if warnings_fail:
             ok = False
 
+    if require_cooked_shaders:
+        problem = staged_shader_problem(output)
+        if problem:
+            print(f"  FAIL: {problem}")
+            ok = False
+
     if ok:
         print(f"  PASS: ran {frames} frames, assets settled, exit 0, no error markers.")
     return ok
+
+
+def staged_shader_problem(output: str) -> str | None:
+    """Why this log does not show a package that started without compiling a shader, or None."""
+    counts = re.findall(r"Shader stages: \d+ cooked, \d+ cached, (\d+) compiled by dxc", output)
+    if not counts:
+        return "no 'Shader stages:' line, so shader compiles could not be counted"
+    if int(counts[-1]):
+        return f"the package compiled {counts[-1]} shader stage(s) with dxc (the stage cook misses them)"
+    return None
 
 
 def headless_mode(flag: bool) -> bool:
@@ -324,7 +342,7 @@ def main() -> int:
     ap.add_argument("--config", default="Debug", help="Build config dir under build/ (default Debug)")
     ap.add_argument("--build-dir", default="build", help="Build directory (default build)")
     ap.add_argument("--triplet", default="x64-windows", help="vcpkg triplet for the validation-layer path (default x64-windows)")
-    ap.add_argument("--only", default=None, help="Run only this target by name (e.g. Editor | Runtime | Pong | Reflections | AlphaBlend | Sprites | SpriteAtlas | Emitters)")
+    ap.add_argument("--only", default=None, help="Run only this target by name (e.g. Editor | Runtime | Pong | Reflections | AlphaBlend | Sprites | SpriteAtlas | SpritesLit | Emitters)")
     ap.add_argument("--warnings-fail", action="store_true", help="Treat [warning] lines as failures")
     ap.add_argument("--strict", action="store_true", help="Enable extra Vulkan validation (synchronization + best-practices)")
     ap.add_argument("--staged", action="store_true",
@@ -429,7 +447,8 @@ def main() -> int:
         timeout = args.timeout or DEFAULT_TIMEOUT.get(name, DEFAULT_TIMEOUT_OTHER)
         results[name] = run_target(name, exe, cwd, args.frames, timeout,
                                    args.warnings_fail, layer_path, args.strict, scene, args.max_frame_ms,
-                                   args.vsync_stress, extra_env, None if own else args.project, args.stall_timeout)
+                                   args.vsync_stress, extra_env, None if own else args.project, args.stall_timeout,
+                                   require_cooked_shaders=args.staged)
 
     print("\n=== Summary ===")
     all_ok = True

@@ -15,13 +15,15 @@ becomes a failure instead of blocking), checks the exit code, and scans the log 
 ```
 py Scripts/smoke-test.py                 # 120 frames, 180s timeout/app (Editor 480s: it pays the cold cook), Debug build
 py Scripts/smoke-test.py --frames 300    # longer soak
-py Scripts/smoke-test.py --only Editor   # single target (Editor | Runtime | Pong | Reflections | AlphaBlend | Sprites | SpriteAtlas | Emitters)
+py Scripts/smoke-test.py --only Editor   # single target (Editor | Runtime | Pong | Reflections | AlphaBlend | Sprites | SpriteAtlas | SpritesLit | Emitters)
 py Scripts/smoke-test.py --only Runtime --project Projects/Pong/Pong.ssproj   # boot a non-Sandbox project the way Play Standalone does
 py Scripts/smoke-test.py --warnings-fail # treat [warning] lines as failures too
 py Scripts/smoke-test.py --from-exe-dir  # working directory = the exe's folder, as a double-click launches it
 py Scripts/smoke-test.py --staged        # run the PACKAGE in build/stage/<config>, not the build tree
 py Scripts/smoke-test.py --strict        # enable deeper Vulkan validation (see below)
 ```
+
+`--staged` also fails an app whose exit log shows any shader stage compiled by dxc, since the stage cooks its shaders (Render README). That part has not run on a GPU.
 
 `--exe <path> [--cwd <dir>]` smoke-tests one executable built outside this repository (a game consuming the engine as a submodule, such as Snowstorm-Doom): same environment, settle rule, timeout, `--frames`, `--strict`, `--headless`, `--scene`/`--project` and log scan as a built-in target, named after the exe's stem. A relative `--exe` and `--cwd` resolve against the directory the script is run from, which is also the default working directory, since a game resolves its own `Projects/...` against its root. Validation layers still come from this repository's vcpkg tree (`--triplet`). It excludes `--only` and `--staged`. `Scripts/test_smoke_test_exe.py` covers the resolution and flag rules GPU-free. A real run of an external game is unverified.
 
@@ -44,6 +46,7 @@ code, the frame loop, anything touching Vulkan), and not for docs/comment/build-
 Build first (`cmake --build build --config Debug`), then smoke-test. It needs a **real GPU/display**
 (Vulkan), so it is a **local** gate that cannot run on hosted CI. The GitHub `build` workflow
 compiles and runs the GPU-free unit tests (`ctest --test-dir build -C Debug --output-on-failure`),
+which time out after 600 s so a hang fails with its output instead of running into the job limit,
 nothing that needs a device. The harness sets `VK_ADD_LAYER_PATH` itself so validation layers load.
 
 The harness also sets `SS_VALIDATION_NONFATAL=1`: by default the Vulkan validation messenger
@@ -75,7 +78,9 @@ cook path, and needs a generous `--timeout`.
 neither notices a broken exact-string expectation: `PerfBenchTests` asserts the JSON the benchmark
 writes, character for character. Run `ctest --test-dir build -C Debug --output-on-failure` (or the
 `Snowstorm-Tests` target) before pushing any change to a serialization or report format, since CI
-runs it and a green smoke run says nothing about it.
+runs it and a green smoke run says nothing about it. The suite is one CTest entry, so each test case prints
+`[test] <name>` to stderr as it starts. CTest kills the suite after 600 s and then prints those lines, the last
+of which names the hung test. Cancelling `ctest` from outside before that loses them.
 
 ## Scene capture gate (does it LOOK right)
 
@@ -84,6 +89,25 @@ Smoke proves a scene boots and settles. It cannot see a frame that is all magent
 **A PR that changes rendering attaches before and after captures from the Z2** (the PNGs above, same scene, same adapter), and a showcase page shows a real capture of its scene, not a debug buffer.
 
 **The Runtime resolves `startup.project` and `startup.scene` against the working directory first, then the engine root** (`ResolveStartupPath`), so a double-click works. A project, registry or scene it cannot load logs `[error]`, shows a message box (headless runs only log) and exits. It never renders an engine default sky over an empty world.
+
+## Pixel-perfect 2D pan (run after a change to the 2D camera or its upscale)
+
+`Scripts/pixel-pan-check.py` is the shimmer check of #340. `PixelPan.world` (16 pixels per unit, 320x180
+reference, one-texel art) is flown along `camera-paths/pixel-pan.json` under `camera.path`: a quarter texel per
+frame in x and an eighth in y on the fixed 60 Hz step, never sampling a half texel. It captures consecutive
+frames and requires every reference texel to be one flat block of screen pixels, and each frame to be the
+previous one translated by exactly the whole texels the snapped camera moved. A camera step that leaves the
+image unchanged (a blank capture) fails, and so does a capture that lacks any of the requested frames.
+
+```
+py Scripts/pixel-pan-check.py                             # Release Runtime, 1280x720, route frames 60..123
+py Scripts/pixel-pan-check.py --width 1366 --height 768   # letterboxed
+py Scripts/pixel-pan-check.py --check-only <dir>          # re-check a capture, no GPU
+```
+
+The script prints the Runtime command it runs, which can be launched on its own from the repo root. Frames,
+the pose manifest and two PNGs land in `Scripts/.pixel-pan/`. No golden image is involved, so it works on any
+adapter.
 
 ## GPU perf benchmark (run before/after any render-path change)
 

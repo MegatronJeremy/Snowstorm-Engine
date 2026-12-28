@@ -244,6 +244,7 @@ namespace Snowstorm::CVars
 	extern CVar<int> WgShadow;
 	extern CVar<bool> AsPreferFastBuild;
 	extern CVar<bool> AsCompaction;
+	extern CVar<bool> AsRebuildEveryFrame;
 
 	// One-shot bake tool: populate a fresh scene, serialize it to a .world under Assets/Scenes/, then
 	// exit. Afterwards the scene is opened from the Content Browser like any other .world. Empty
@@ -481,6 +482,8 @@ namespace Snowstorm::CVars
 	extern CVar<bool> LightClusterAssign;
 	extern CVar<bool> LightClusterShade;
 	extern CVar<int> LightClusterMaxPerCluster;
+	extern CVar<float> Lights2DScale;
+	extern CVar<int> Lights2DMax;
 
 	// Per-frame sun cascade fit (#58 PR 2). Computes matrices only; no pass or shader reads them yet.
 	extern CVar<bool> ShadowCascadeFit;
