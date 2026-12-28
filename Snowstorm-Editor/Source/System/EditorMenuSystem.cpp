@@ -15,6 +15,7 @@
 #include "Singletons/EditorHistorySingleton.hpp"
 #include "Snowstorm/World/World.hpp"
 #include "Snowstorm/World/Entity.hpp"
+#include "Snowstorm/World/SimulationStateSingleton.hpp"
 #include "Snowstorm/Input/InputStateSingleton.hpp"
 #include <fmt/format.h>
 
@@ -453,8 +454,23 @@ namespace Snowstorm
 		}
 	}
 
+	// The possessed play world holds things the scene file must not, such as a spawned camera.
+	bool EditorMenuSystem::RefuseSaveWhilePossessing(EditorNotificationsSingleton& notify)
+	{
+		if (!SingletonView<SimulationStateSingleton>().IsPossessing())
+		{
+			return false;
+		}
+		notify.Push("Stop play to save the scene", EditorToastType::Warning);
+		return true;
+	}
+
 	void EditorMenuSystem::SaveSceneAction(EditorNotificationsSingleton& notify)
 	{
+		if (RefuseSaveWhilePossessing(notify))
+		{
+			return;
+		}
 		auto& cmds = SingletonView<EditorCommandsSingleton>();
 		// An untitled scene (fresh New Scene) has no file yet, so Save falls through to Save As — the native
 		// "where to save" dialog — instead of failing with "no active scene path" (standard editor behavior).
@@ -471,6 +487,10 @@ namespace Snowstorm
 
 	void EditorMenuSystem::SaveSceneAsAction(EditorNotificationsSingleton& notify)
 	{
+		if (RefuseSaveWhilePossessing(notify))
+		{
+			return;
+		}
 		auto& cmds = SingletonView<EditorCommandsSingleton>();
 		if (const std::filesystem::path path = FileDialog::SaveFile({{"Snowstorm Scene", {"world"}}}, ScenesDirectory());
 		    !path.empty() && cmds.SaveSceneAs)
