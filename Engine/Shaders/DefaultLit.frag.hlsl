@@ -31,7 +31,7 @@ float4 SampleBindless(uint index, float2 uv)
 // map (the sun), or a tile rect for a spot in the shared atlas. PCF taps are CLAMPED to the rect so a
 // tap near a tile edge can't bleed into a neighbour tile. Manual PCF keeps the bindless SAMPLED_IMAGE
 // model (no comparison-sampler descriptor). NdotL drives a slope-scaled bias; ShadowStrength lightens.
-float SampleShadowFactor(uint texIndex, float4x4 lightViewProj, float4 atlasRect, float3 positionWS, float3 Ng, float NdotL, float biasScale = 1.0)
+float SampleShadowFactor(uint texIndex, float4x4 lightViewProj, float4 atlasRect, float3 positionWS, float3 Ng, float NdotL, float biasScale = 1.0, float depthBiasScale = 1.0)
 {
 	// Normal-offset bias (#59): shift the sample point along the geometric normal before projecting into
 	// light space, in WORLD units, scaled by the grazing angle (most acne is on surfaces near-parallel to
@@ -61,7 +61,7 @@ float SampleShadowFactor(uint texIndex, float4x4 lightViewProj, float4 atlasRect
 
 	// Depth bias: constant floor + slope-scaled term (more bias on surfaces grazing the light). The floor
 	// matters even for light-facing surfaces (texel quantization causes acne there too).
-	const float bias = (ShadowBias + ShadowBias * 4.0 * (1.0 - NdotL)) * biasScale;
+	const float bias = (ShadowBias + ShadowBias * 4.0 * (1.0 - NdotL)) * depthBiasScale;
 	const float currentDepth = ndc.z - bias;
 
 	// Atlas remap + tile clamp bounds (in atlas UV space). ShadowTexelSize is per full-texture texel;
@@ -257,6 +257,7 @@ float SampleSunShadow(DirectionalLight light, float3 positionWS, float3 Ng, floa
 	float4x4 viewProj = LightViewProj;
 	float4 atlasRect = float4(0, 0, 1, 1);
 	float biasScale = 1.0;
+	float depthBiasScale = 1.0;
 	// Sun cascade cross-fade and distance fade. Mirrors CascadeMath::ComputeSampleWeights.
 	uint nextCascade = 0;
 	float blend = 0.0;
@@ -281,6 +282,7 @@ float SampleSunShadow(DirectionalLight light, float3 positionWS, float3 Ng, floa
 			viewProj = CascadeViewProj[cascade];
 			atlasRect = CascadeAtlasRect[cascade];
 			biasScale = CascadeBiasScale[cascade];
+			depthBiasScale = CascadeDepthBiasScale[cascade];
 			if (viewDepth > CascadeBlendStart[cascade])
 			{
 				blend = (viewDepth - CascadeBlendStart[cascade]) / (CascadeSplits[cascade] - CascadeBlendStart[cascade]);
@@ -310,7 +312,7 @@ float SampleSunShadow(DirectionalLight light, float3 positionWS, float3 Ng, floa
 	float visibility = 1.0;
 	[loop] for (uint tap = 0; tap < 2; ++tap)
 	{
-		const float v = SampleShadowFactor(texIndex, viewProj, atlasRect, positionWS, Ng, NdotL, biasScale);
+		const float v = SampleShadowFactor(texIndex, viewProj, atlasRect, positionWS, Ng, NdotL, biasScale, depthBiasScale);
 		visibility = tap == 0 ? v : lerp(visibility, v, blend);
 		if (blend <= 0.0)
 		{
@@ -319,6 +321,7 @@ float SampleSunShadow(DirectionalLight light, float3 positionWS, float3 Ng, floa
 		viewProj = CascadeViewProj[nextCascade];
 		atlasRect = CascadeAtlasRect[nextCascade];
 		biasScale = CascadeBiasScale[nextCascade];
+		depthBiasScale = CascadeDepthBiasScale[nextCascade];
 	}
 	return lerp(visibility, 1.0, fade);
 }

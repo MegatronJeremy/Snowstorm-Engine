@@ -341,3 +341,36 @@ TEST_CASE("cascade fade: ramps from unchanged to unshadowed at the last split", 
 	REQUIRE(CascadeMath::ComputeSampleWeights(b, 99.999f).Fade == Approx(1.0f).margin(0.01f));
 	REQUIRE(CascadeMath::ComputeSampleWeights(b, 100.0f).Cascade == fit.Count);
 }
+
+TEST_CASE("cascade shadow distance: ends the splits, capped at the far plane", "[cascade]")
+{
+	const auto inv = glm::inverse(CameraViewProj({0, 5, 0}));
+	const auto fit = [&](float distance)
+	{ return CascadeMath::ComputeFit(inv, kNear, kFar, kSun, 4, 0.7f, 1024, 25.0f, 0.0f, distance); };
+	REQUIRE(fit(50.0f).Splits[3] == Approx(50.0f));
+	REQUIRE(fit(50.0f).Radius[0] < fit(0.0f).Radius[0]);
+	REQUIRE(fit(0.0f).Splits[3] == Approx(kFar));
+	REQUIRE(fit(10.0f * kFar).Splits[3] == Approx(kFar));
+	// The slices stay view depths of the real camera, not of one whose far plane is the shadow distance.
+	for (const glm::vec3& p : CascadeMath::SliceCorners(inv, kNear, kFar, kNear, fit(50.0f).Splits[0]))
+	{
+		const glm::vec4 clip = fit(50.0f).ViewProj[0] * glm::vec4(p, 1.0f);
+		REQUIRE(std::abs(clip.x) <= 1.001f);
+		REQUIRE(std::abs(clip.y) <= 1.001f);
+	}
+}
+
+TEST_CASE("cascade depth bias: a fixed fraction of each cascade's width in world units", "[cascade]")
+{
+	const auto inv = glm::inverse(CameraViewProj({0, 5, 0}));
+	const CascadeMath::CascadeFit fit = CascadeMath::ComputeFit(inv, kNear, 100.0f, kSun, 4, 0.7f, 1024, 40.0f);
+	const CascadeMath::ShadingBlock b = CascadeMath::MakeShading(fit);
+	for (uint32_t i = 0; i < fit.Count; ++i)
+	{
+		// The range is the one the matrix maps onto NDC depth [0, 1].
+		const glm::vec4 a = fit.ViewProj[i] * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+		const glm::vec4 c = fit.ViewProj[i] * glm::vec4(kSun, 1.0f);
+		REQUIRE(c.z - a.z == Approx(1.0f / fit.DepthRange[i]).epsilon(1e-3));
+		REQUIRE(b.DepthBiasScale[static_cast<int>(i)] * fit.DepthRange[i] == Approx(2.0f * fit.Radius[i]));
+	}
+}

@@ -145,8 +145,8 @@ namespace Snowstorm::CascadeMath
 		return ShadowAtlasTileUv(cascade, kCascadeAtlasCols);
 	}
 
-	// Bias multiplier of cascade i against cascade 0: a constant NDC bias is a different world bias per cascade,
-	// so it scales with the texel size ratio (equal tile resolutions, hence the radius ratio).
+	// Normal-offset multiplier of cascade i against cascade 0: it is a world distance that has to grow with the
+	// texel size (equal tile resolutions, hence the radius ratio).
 	inline float BiasScale(float radius, float radius0)
 	{
 		return radius0 > 0.0f ? radius / radius0 : 1.0f;
@@ -160,18 +160,23 @@ namespace Snowstorm::CascadeMath
 		// View depth where cascade i starts cross-fading into i + 1. Equal to Splits[i] when it has no band.
 		std::array<float, kMaxCascades> BlendStart{};
 		std::array<float, kMaxCascades> Radius{};
+		// World-space length of each map's depth range: what one unit of NDC depth bias spans.
+		std::array<float, kMaxCascades> DepthRange{};
 		std::array<glm::mat4, kMaxCascades> ViewProj{};
 	};
 
 	// Whole per-frame fit: splits, slice corners, sphere and snapped matrix for each cascade.
 	// `blend` is the fraction of each cascade's depth range that cross-fades into the next one.
+	// `shadowDistance` is the view depth of the last split, capped at `camFar` (0 = `camFar`).
 	inline CascadeFit ComputeFit(const glm::mat4& invViewProj, float camNear, float camFar, const glm::vec3& lightDir,
 	                             uint32_t count, float lambda, uint32_t tileResolution, float casterPullback,
-	                             float blend = 0.0f)
+	                             float blend = 0.0f, float shadowDistance = 0.0f)
 	{
 		CascadeFit fit;
 		fit.Count = glm::clamp(count, 1u, kMaxCascades);
-		fit.Splits = ComputeSplits(camNear, camFar, fit.Count, lambda);
+		const float shadowFar =
+		    shadowDistance > 0.0f ? glm::clamp(shadowDistance, glm::min(2.0f * camNear, camFar), camFar) : camFar;
+		fit.Splits = ComputeSplits(camNear, shadowFar, fit.Count, lambda);
 		fit.Near = camNear;
 		fit.BlendStart = fit.Splits;
 		float sliceNear = camNear;
@@ -180,6 +185,7 @@ namespace Snowstorm::CascadeMath
 		{
 			const Sphere s = FitSphere(SliceCorners(invViewProj, camNear, camFar, sliceNear, fit.Splits[i]));
 			fit.Radius[i] = s.Radius;
+			fit.DepthRange[i] = 2.0f * s.Radius + casterPullback;
 			fit.ViewProj[i] = CascadeViewProj(s, lightDir, tileResolution, casterPullback);
 			if (i + 1 < fit.Count)
 			{
@@ -199,7 +205,8 @@ namespace Snowstorm::CascadeMath
 		std::array<glm::mat4, kMaxCascades> ViewProj{};
 		std::array<glm::vec4, kMaxCascades> AtlasRect{};
 		glm::vec4 Splits{0.0f};
-		glm::vec4 BiasScale{1.0f};
+		glm::vec4 BiasScale{1.0f};      // normal offset, relative to cascade 0
+		glm::vec4 DepthBiasScale{1.0f}; // NDC depth bias, relative to the single sun map
 		glm::vec4 BlendStart{0.0f};
 		float FadeStart = 0.0f; // view depth where the sun starts fading to unshadowed at the last split
 	};
@@ -217,6 +224,9 @@ namespace Snowstorm::CascadeMath
 			b.Splits[static_cast<int>(i)] = fit.Splits[i];
 			b.BlendStart[static_cast<int>(i)] = fit.BlendStart[i];
 			b.BiasScale[static_cast<int>(i)] = used ? BiasScale(fit.Radius[i], fit.Radius[0]) : 1.0f;
+			// The single sun map's depth range is its width, so ShadowBias there is that fraction of the width
+			// in world units. The same fraction of the cascade's width keeps the bias proportional to its texel.
+			b.DepthBiasScale[static_cast<int>(i)] = used ? 2.0f * fit.Radius[i] / fit.DepthRange[i] : 1.0f;
 		}
 		const float last = fit.Splits[kMaxCascades - 1];
 		b.FadeStart = last - (last - fit.Near) * glm::clamp(fade, 0.0f, 1.0f);
