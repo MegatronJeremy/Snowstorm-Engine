@@ -31,7 +31,7 @@ It is not production-ready. It shows artifacts under camera motion where two lig
 
 ## Cost: the ranking depends on the GPU
 
-The stochastic row was measured with rays that stopped at the first hit. That path now traces to the closest hit, for the penumbra guide.
+The stochastic pass stops at the first hit, although its denoiser sizes the penumbra blur from the hit distance. Tracing to the closest hit instead raised its `RTShadow` pass from 2.75 to 4.57 ms (+66%) and the frame from 7.33 to 9.26 ms (RX 9060 XT, Sponza at 1920x1080, commit `26a00502`, 2026-12-28).
 
 Source: committed baselines `Scripts/perf-baseline/<adapter>/{rt-off,shadows,shadows-stoch}.json`, commit `b253f91`, 2026-09-08. Sponza at 1920x1080, five lights enabled, 300 frames per run, median of 5, difference of `totalGpuMs` over `rt-off`.
 

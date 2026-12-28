@@ -18,7 +18,7 @@ The renderer is a rasterized forward pass with four effects added through inline
 
 Shadows are the exception to "trace, then reconstruct": a visibility test is one bit, cheap to compute exactly and expensive to reconstruct, so for a handful of lights the shader answers it in place with no denoiser. The cost is linear growth in light count. See [RT shadows](rt-shadows.md).
 
-Effects that need only visibility (inline shadows) stop at the first hit (`RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH`). AO and the stochastic shadow pass read the hit distance, so they trace to the closest hit. Reflections and GI also take the closest hit and shade it through `ShadeSurfaceHit` in `Engine/Shaders/Include/RTHitShading.hlsli`, which resolves the hit triangle through the bindless geometry table. Secondary hits get a Lambertian diffuse term, emissive and image-based ambient, with no specular lobe, so metal-on-metal interreflection is absent. The path tracer (`render.pathtrace`) does include it.
+Shadows stop at the first hit (`RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH`). That includes the stochastic pass, which reads the hit distance only to size its blur. AO weights occlusion by the distance, so it traces to the closest hit. Reflections and GI also take the closest hit and shade it through `ShadeSurfaceHit` in `Engine/Shaders/Include/RTHitShading.hlsli`, which resolves the hit triangle through the bindless geometry table. Secondary hits get a Lambertian diffuse term, emissive and image-based ambient, with no specular lobe, so metal-on-metal interreflection is absent. The path tracer (`render.pathtrace`) does include it.
 
 | Effect | Mode CVar | Screen-space alternative | Rays per pixel (default) | Scale |
 | --- | --- | --- | --- | --- |
