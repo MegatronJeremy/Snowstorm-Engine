@@ -74,7 +74,7 @@ namespace Snowstorm
 		struct ParsedFile
 		{
 			std::vector<CookedMesh> Submeshes; // indexed by submesh index
-			uint64_t SourceWriteTime = 0;
+			uint64_t SourceHash = 0;
 		};
 
 	private:

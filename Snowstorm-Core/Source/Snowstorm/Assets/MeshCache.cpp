@@ -1,7 +1,7 @@
 #include "MeshCache.hpp"
 
 #include "Snowstorm/Assets/DerivedData.hpp"
-#include "Snowstorm/Assets/SourceHashIndex.hpp"
+#include "Snowstorm/Assets/MeshSourceHash.hpp"
 
 #include "Snowstorm/Core/Log.hpp"
 
@@ -52,7 +52,7 @@ namespace Snowstorm
 	std::optional<CookedMesh> MeshCacheIO::LoadFrom(const std::filesystem::path& dir, const std::filesystem::path& sourcePath,
 	                                                const int submeshIndex)
 	{
-		const uint64_t sourceHash = SourceHashIndex::Get().Hash(sourcePath);
+		const uint64_t sourceHash = MeshSourceHash(sourcePath);
 		if (sourceHash == 0)
 			return std::nullopt;
 
@@ -99,7 +99,7 @@ namespace Snowstorm
 		if (mesh.Vertices.empty() || mesh.Indices.empty())
 			return false;
 
-		const uint64_t sourceHash = SourceHashIndex::Get().Hash(sourcePath);
+		const uint64_t sourceHash = MeshSourceHash(sourcePath);
 		if (sourceHash == 0)
 			return false;
 
