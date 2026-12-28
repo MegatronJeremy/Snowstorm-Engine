@@ -35,11 +35,19 @@ namespace Snowstorm
 		SpriteFilter Filter = SpriteFilter::Nearest;
 		// Multiplied by the 2D lights (Light2DComponent) where it draws. Off keeps the texel as authored.
 		bool Lit = false;
+		// Added on top of the lit texel where the sprite draws, so lights do not dim it: self-glow, no spill onto
+		// neighbours. Sampled at Texture's UVs (Rect and flips included), so it shares that layout. RGB times alpha
+		// is what glows. 0 is none.
+		AssetHandle Emissive{0};
+		float EmissiveIntensity = 1.0f;
 
 		// Runtime only (not reflected, so never serialized): resolved from Texture by SpriteResolveSystem, or
 		// set by game code. ResolvedFrom is the asset View came from, 0 when game code set it, so clearing
 		// Texture drops a resolved view without touching an assigned one.
 		Ref<TextureView> View;
 		AssetHandle ResolvedFrom{0};
+		// The same pair for Emissive.
+		Ref<TextureView> EmissiveView;
+		AssetHandle EmissiveResolvedFrom{0};
 	};
 }
