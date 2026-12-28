@@ -244,6 +244,7 @@ namespace Snowstorm::CVars
 	extern CVar<int> WgShadow;
 	extern CVar<bool> AsPreferFastBuild;
 	extern CVar<bool> AsCompaction;
+	extern CVar<bool> AsRebuildEveryFrame;
 
 	// One-shot bake tool: populate a fresh scene, serialize it to a .world under Assets/Scenes/, then
 	// exit. Afterwards the scene is opened from the Content Browser like any other .world. Empty
