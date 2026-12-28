@@ -61,7 +61,9 @@ namespace Snowstorm
 	};
 
 	// Every texture variant a run of the closure's scenes asks for: each reached material slot, the sprite
-	// variant of sprite textures, and the sRGB request of a texture only a material override names.
+	// variant of sprite textures, and the sRGB request of a texture only a material override names. Overrides
+	// are not told apart, so the sRGB request of an override on an Unknown texture that a linear slot also
+	// names is missed.
 	[[nodiscard]] std::set<TextureVariantCook> PlanTextureVariants(const ReferenceClosure& closure, const AssetRegistry& registry,
 	                                                               const MaterialLoader& loadMaterial);
 

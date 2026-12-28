@@ -13,7 +13,8 @@
 // and bounds) and texture variants, named as a run names them. IBL is not cooked. The project's settings,
 // SnowstormStartup.cfg and SS_* environment variables apply, so the texture cook matches a run's.
 // --require-warm also fails when any mesh or texture was not already in <cacheRoot>.
-// Exit 0: done. Exit 1: the project or registry did not load, something is unresolved, or a compile failed.
+// Exit 0: done. Exit 1: the project or registry did not load, something is unresolved, a shader, mesh or texture
+// did not cook, or --require-warm found one that was not in the cache.
 // Exit 2: usage.
 
 #include "Snowstorm/Assets/DerivedData.hpp"
@@ -316,7 +317,7 @@ namespace
 		const int shaders = CookShaders(project, closure, options);
 		const bool meshes = CookMeshes(project, closure, registry, options);
 		const bool textures = CookTextures(project, closure, registry, options);
-		SourceHashIndex::Get().Save();
+		// SourceHashIndex is not saved: --out is what a package ships, and the index is keyed by this machine's paths.
 		return shaders == 0 && meshes && textures ? 0 : 1;
 	}
 }

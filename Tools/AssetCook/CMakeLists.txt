@@ -22,3 +22,7 @@ add_test(NAME assetcook_sponza COMMAND ${SS_COOK_SPONZA})
 add_test(NAME assetcook_sponza_warm COMMAND ${SS_COOK_SPONZA} --require-warm)
 set_tests_properties(assetcook_sponza PROPERTIES FIXTURES_SETUP cooked_sponza)
 set_tests_properties(assetcook_sponza_warm PROPERTIES FIXTURES_REQUIRED cooked_sponza)
+# The cache root ships in a package, so it holds no source index: reading one must fail.
+add_test(NAME assetcook_sponza_no_source_index
+    COMMAND ${CMAKE_COMMAND} -E cat "${CMAKE_CURRENT_BINARY_DIR}/cook-cache/source-index.json")
+set_tests_properties(assetcook_sponza_no_source_index PROPERTIES WILL_FAIL TRUE FIXTURES_REQUIRED cooked_sponza)

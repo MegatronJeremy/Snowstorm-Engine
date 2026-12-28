@@ -1,6 +1,7 @@
 #include "Snowstorm/Assets/ReferenceClosure.hpp"
 
 #include "Snowstorm/Assets/MaterialAssetIO.hpp"
+#include "Snowstorm/Render/TextureCook.hpp"
 
 #include <algorithm>
 #include <fstream>
@@ -153,7 +154,7 @@ namespace Snowstorm
 			const auto it = roles.find(texture);
 			const TextureRole role = it != roles.end() ? it->second : TextureRole::Unknown;
 			// A known role decides the mip space itself, so both requests name one artifact.
-			const bool space = role == TextureRole::Unknown ? srgb : role == TextureRole::Albedo;
+			const bool space = MipSpaceFor(role, srgb) == MipSpace::SRGB;
 			variants.insert({texture, role, space});
 		};
 
