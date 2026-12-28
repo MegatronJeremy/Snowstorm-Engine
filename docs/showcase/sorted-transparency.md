@@ -2,7 +2,7 @@
 
 *Adapted from [Vuk Đorđević's master's thesis (ETF Belgrade, 2026)](https://github.com/MegatronJeremy/RG2/tree/master/master-rad/teza), updated to the engine as it is now.*
 
-**Experimental and off by default.** `render.transparent` defaults to false (#82). Off, `Blend` materials render as opaque. No render of this pass is committed and it has not run on a GPU as of this page: no image or timing below is a measurement, and the sorted pass is unverified by smoke, perf-bench or eyes.
+**Experimental and off by default.** `render.transparent` defaults to false (#82). Off, `Blend` materials render as opaque. It renders on a GPU ([images below](#testbed-alphablendworld)). Its frame cost is not measured.
 
 ## Alpha modes
 
@@ -38,7 +38,13 @@ With `render.transparent` on, an instance whose material is `Blend` and has a bu
 Snowstorm-Runtime --startup.scene=Projects/Sandbox/assets/scenes/AlphaBlend.world --render.transparent
 ```
 
-Expected, to be confirmed by eye: each pane tints the ones behind it in depth order. Without the flag the panes are solid and occlude each other. An on/off image pair from a named GPU is pending a GPU run and will be added with its GPU, commit and date.
+| `render.transparent` off | on |
+| --- | --- |
+| ![Blend materials drawn solid: each pane hides what is behind it](images/transparency_off.png) | ![Panes and cube are translucent and tint what is behind them, near over far](images/transparency_on.png) |
+
+RX 9060 XT, commit 42aa0b5c, 2026-12-28, headless Debug, 1024x576. Off, every `Blend` material is solid. On, the panes and the cube show what is behind them, the red, green and blue overlap follows near-to-far order, and the `Mask` pane keeps its cutout between its two blend panes. On differs from off by FLIP 0.110, PSNR 23.52 dB and 20.7% of pixels, which measures how much the flag changes and not quality. A soft tinted patch at the base of the yellow backdrop, inside the red and green overlap, is unexplained. The off image hides that spot.
+
+The shadows in these images are solid because the commit predates the `Blend` shadow cutout ([Limits](#limits)). No capture of the cutout exists.
 
 ## Limits
 
