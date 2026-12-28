@@ -565,11 +565,15 @@ namespace Snowstorm::CVars
 	// is already cosine-convolved (different scale than the analytic hemisphere lerp); tune to taste.
 	extern CVar<float> IBLIntensity;
 
+	// Bake the IBL cubes without the sun disk and glow (#164). The path tracer leaves both out of its sky,
+	// since it lights with the sun directly.
+	extern CVar<bool> IBLExcludeSun;
+
 	extern CVar<float> IBLSunQuantumDeg;
 	extern CVar<int> IBLCacheMaxMB;
 
-	// #163: fade the un-occluded env-cube SPECULAR ambient by roughness when RT GI is active (0 = off, 1 =
-	// full). Corrects the RT-GI-on shadow over-fill that the path-traced reference exposed.
+	// #163: fade the env-cube SPECULAR ambient by roughness when RT GI is active (0 = off, 1 = full), on top
+	// of the occlusion by the traced GI that is always applied.
 	extern CVar<float> GISpecAmbientFade;
 
 	// #39: scale on the un-occluded IBL ambient injected at each RT-GI secondary hit (0..1). Full ambient
