@@ -63,8 +63,8 @@ namespace Snowstorm
 		// Alpha-cutout (glTF MASK): when enabled, the shader discards albedo texels whose alpha is below
 		// AlphaCutoff. Stays in the opaque pass (depth write on, no blend/sort) — this is masking, not
 		// translucency. Used by foliage/fences with alpha-keyed textures (e.g. Sponza plants).
-		// The GPU layouts only carry the mask flag, so Blend leaves it clear and stays opaque in every
-		// shader consumer until the transparent pass exists (#82).
+		// The material and RT GPU layouts carry only the mask flag, so Blend leaves it clear and reads as
+		// opaque there (#82).
 		void SetAlphaMode(const AlphaMode mode)
 		{
 			m_AlphaMode = mode;
