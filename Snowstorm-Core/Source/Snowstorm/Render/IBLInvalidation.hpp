@@ -34,6 +34,15 @@ namespace Snowstorm
 		return k;
 	}
 
+	// The lights the capture bakes from. Excluding the sun keeps its disk and glow out of both cubes, and so
+	// out of every indirect term that samples them. The sky pass evaluates the sun analytically and keeps it.
+	inline LightDataBlock IBLCaptureLights(LightDataBlock lights, const bool excludeSun)
+	{
+		if (excludeSun)
+			lights.LightCount = 0;
+		return lights;
+	}
+
 	// Compared against the last BAKED key, never the last frame's, so a slow drift accumulates until it
 	// crosses the quantum instead of being swallowed in per-frame steps.
 	inline bool SunNeedsRebake(const IBLSunKey& baked, const IBLSunKey& now, float quantumDeg, float radianceRelTol)
