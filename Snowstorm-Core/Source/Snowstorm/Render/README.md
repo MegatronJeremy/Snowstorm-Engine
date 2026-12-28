@@ -261,7 +261,21 @@ tinted at 0.7 alpha), and a rotated layer 1, order 1 checker over the logo it ov
 
 `ShaderReloadSystem` (AssetSync phase) never compiles on the main thread. A source edit found by `ShaderLibrary::ReloadAll` and a DefaultLit permutation flip (`RequestRecompile`) both queue `Shader::Recompile()` on a JobSystem worker. The shader keeps its previous SPIR-V until the new result is published as one `CompiledShader` snapshot, and a failed compile publishes nothing, so the old pipeline keeps rendering. `CompileGate` coalesces overlapping requests into at most one live chain whose last run reads the latest inputs. `Shader::IsCompiling()` is true from queueing until `Recompile()` returns.
 
-A permutation swap is tracked by `LitSwapState` (`Systems/ShaderReloadRule.hpp`, `ShaderReloadRuleTests`): `BeginLitSwap` records the version at the first request (a superseding request keeps it), `PollLitSwap` reports `Pending` while compiling, then `Succeeded` (version advanced: the pipeline sweep runs) or `Failed` (no version change: logged at `[error]`, old pipeline kept), once. `Pipeline::Reload` still drains the device (#11), which is now the remaining hitch. Not run on a GPU: the worker swap and the failure path are unverified outside the unit tests.
+A permutation swap is tracked by `LitSwapState` (`Systems/ShaderReloadRule.hpp`, `ShaderReloadRuleTests`): `BeginLitSwap` records the version at the first request (a superseding request keeps it), `PollLitSwap` reports `Pending` while compiling, then `Succeeded` (version advanced: the pipeline sweep runs) or `Failed` (no version change: logged at `[error]`, old pipeline kept), once. `Pipeline::Reload` retires the old handle without a drain, so the remaining hitch is the synchronous pipeline build. Not run on a GPU: the worker swap and the failure path are unverified outside the unit tests.
+
+## Device drains
+
+No steady-state frame calls `vkDeviceWaitIdle`. GPU objects retire instead: images, views, buffers, samplers, layouts,
+pipelines and acceleration structures through `RetireVulkanObject`, descriptor sets and bindless slots through their own
+frame-delayed queues. Swapchain image views are the exception, destroyed in place under the swapchain drain. A new
+drain needs a reason listed here.
+
+| Drain | When | Why it stays |
+|---|---|---|
+| `VulkanContext::RecreateSwapchain` | resize, VSync toggle, OUT_OF_DATE or SUBOPTIMAL | Frame fences do not cover presentation. An `oldSwapchain` hand-over with retirement needs `VK_EXT_swapchain_maintenance1` present fences or acquire tracking ([Khronos sample](https://docs.vulkan.org/samples/latest/samples/api/swapchain_recreation/README.html)) to know when the old swapchain and its semaphores are free. Dear ImGui's Vulkan window helper drains here too. `vkDeviceWaitIdle` does not formally cover presentation either. |
+| `EditorLayer::CloseProject` | project switch | Safety net at a load boundary. Object lifetime does not depend on it. |
+| `Application::Run` teardown, `ShutdownImGuiBackend`, `VulkanRendererAPI::Shutdown`, `VulkanBindlessManager::Shutdown` | exit | Layers, services and the device are torn down, partly in place, so the GPU must be idle. |
+| `vkQueueWaitIdle` in the vendored `imgui_impl_vulkan.cpp` | editor font atlas upload, first ImGui frame | Third-party code. |
 
 ## Loading status
 
@@ -277,7 +291,7 @@ than 5%, or when the sun appears or disappears. A re-bake is still the full mono
 
 `render.ibl.exclude_sun` (default off, #164) bakes both cubes without the sun disk and glow (`IBLCaptureLights`), as `PathTrace.comp` does for sky misses. With it on, everything that samples the cubes loses the glow: forward diffuse and specular ambient, reflection and GI misses, hit ambient and DDGI. The visible sky (`Sky.frag`) is analytic and keeps the sun. The cache is keyed as a sunless environment. From the lobe integral and `Sponza.world`'s values, the disk and glow add about 19% to the unoccluded sky irradiance on an upward surface (computed, not measured). Not run on a GPU.
 
-A re-bake does not drain the GPU. Only the first bake does, because it creates the output textures. There are two irradiance and prefiltered sets (about 1.1 MB extra) and a re-bake writes the unpublished one, then publishes its bindless indices (`IBLOutputRing`), so frames in flight keep sampling an untouched set. That set and the shared env cube are free `GetFramesInFlight()` frames after the previous bake, and a change seen earlier is left for a later frame. Until the new set is published, including while the bake shaders compile after a cache-hit first bake, shading keeps the old maps. A scene with the sky disabled gets none. The `IBLPublish` graph pass declares reads of the published maps so the compute effects, which sample them bindlessly without declaring it, see them in a sampled layout. A re-bake that hits the disk cache still waits on its upload fence.
+Neither the first bake nor a re-bake drains the GPU. The first creates the output textures, which no frame in flight can reference. There are two irradiance and prefiltered sets (about 1.1 MB extra) and a re-bake writes the unpublished one, then publishes its bindless indices (`IBLOutputRing`), so frames in flight keep sampling an untouched set. That set and the shared env cube are free `GetFramesInFlight()` frames after the previous bake, and a change seen earlier is left for a later frame. Until the new set is published, including while the bake shaders compile after a cache-hit first bake, shading keeps the old maps. A scene with the sky disabled gets none. The `IBLPublish` graph pass declares reads of the published maps so the compute effects, which sample them bindlessly without declaring it, see them in a sampled layout. A re-bake that hits the disk cache still waits on its upload fence.
 
 `Lighting/LightPacking.hpp` is the pure encoding of light components into the GPU rows (`PackDirectionalLight`, `PackPointLight`, `PackSpotLight`: normalized direction, cone cosines with outer clamped to inner, the per-array caps). `LightPackingTests` pin it GPU-free.
 

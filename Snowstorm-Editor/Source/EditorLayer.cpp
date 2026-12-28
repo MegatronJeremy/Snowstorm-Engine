@@ -488,8 +488,8 @@ namespace Snowstorm
 		// completed-but-not-finalized CPU blobs are dropped with the singleton; they hold no GPU state.)
 		Application::Get().GetServiceManager().GetService<JobSystem>().WaitAll();
 
-		// Drain the GPU before dropping the old World's resources (the same safe point
-		// TryLoadWorldFromFile uses for a scene switch, just for the whole World this time).
+		// Object lifetime does not depend on this: every GPU destructor retires through the deletion queues. It
+		// is a safety net at a load boundary, paid once per project switch (Render/README.md, "Device drains").
 		Renderer::WaitIdle();
 
 		// Every external Ref<World> must be dropped before this, or the World (and its GPU resources)

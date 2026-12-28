@@ -467,10 +467,6 @@ namespace Snowstorm
 
 		if (CVars::IBL.Get() && haveRealEnvironment && !m_IBLBakePass.IsBaked())
 		{
-			if (m_IBLBakePass.NeedsDrain())
-			{
-				Renderer::WaitIdle();
-			}
 			const auto cpuStart = std::chrono::steady_clock::now();
 			m_IBLBakePass.AddBakePasses(fc.Graph, captureLights, env);
 			// A miss whose bake shaders are still compiling records nothing, so the re-bake stays pending.
