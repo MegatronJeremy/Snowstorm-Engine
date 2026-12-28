@@ -101,6 +101,16 @@ TEST_CASE("A sprite texture is a closure texture with a sprite variant and no ma
 	CHECK(c.TextureRoles.at(tex.Value()) == TextureRole::Albedo);
 }
 
+TEST_CASE("A sprite's emissive map cooks as a sprite texture", "[referenceclosure]")
+{
+	Fixture f;
+	const AssetHandle glow = f.Add("/Game/t/glow.png", AssetType::Texture);
+
+	const auto c = f.Walk(Scene(R"({"Snowstorm::SpriteComponent":{"Emissive":")" + glow.ToString() + R"("}})"));
+
+	CHECK(c.SpriteTextures.contains(glow.Value()));
+}
+
 TEST_CASE("Two materials that disagree on a texture's slot leave its role Unknown", "[referenceclosure]")
 {
 	Fixture f;

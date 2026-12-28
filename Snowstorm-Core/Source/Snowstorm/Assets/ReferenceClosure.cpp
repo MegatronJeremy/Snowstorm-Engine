@@ -131,7 +131,7 @@ namespace Snowstorm
 				if (name == kSpriteComponent && body.is_object())
 				{
 					for (const auto& [prop, value] : body.items())
-						walker.Visit(value, prop == "Texture");
+						walker.Visit(value, prop == "Texture" || prop == "Emissive");
 				}
 				else
 				{

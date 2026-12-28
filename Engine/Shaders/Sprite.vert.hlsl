@@ -9,7 +9,8 @@ struct SpriteInstance
 	float4 Tint;
 	uint TextureIndex;
 	uint Flags;
-	uint2 _Pad;
+	uint EmissiveIndex;
+	float EmissiveIntensity;
 	float4 UvRect; // xy offset, zw scale
 };
 
@@ -33,6 +34,8 @@ struct SpriteVSOut
 	nointerpolation float4 Tint : TEXCOORD1;
 	nointerpolation uint TextureIndex : TEXCOORD2;
 	nointerpolation uint Flags : TEXCOORD3;
+	nointerpolation uint EmissiveIndex : TEXCOORD4;
+	nointerpolation float EmissiveIntensity : TEXCOORD5;
 };
 
 static const float2 kCorners[6] = {
@@ -51,5 +54,7 @@ SpriteVSOut main(uint vertexId : SV_VertexID, uint instanceId : SV_InstanceID)
 	o.Tint = inst.Tint;
 	o.TextureIndex = inst.TextureIndex;
 	o.Flags = inst.Flags;
+	o.EmissiveIndex = inst.EmissiveIndex;
+	o.EmissiveIntensity = inst.EmissiveIntensity;
 	return o;
 }
