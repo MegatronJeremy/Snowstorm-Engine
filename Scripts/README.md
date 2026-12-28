@@ -94,7 +94,8 @@ Smoke proves a scene boots and settles. It cannot see a frame that is all magent
 reference, one-texel art) is flown along `camera-paths/pixel-pan.json` under `camera.path`: a quarter texel per
 frame in x and an eighth in y on the fixed 60 Hz step, never sampling a half texel. It captures consecutive
 frames and requires every reference texel to be one flat block of screen pixels, and each frame to be the
-previous one translated by exactly the whole texels the snapped camera moved.
+previous one translated by exactly the whole texels the snapped camera moved. A camera step that leaves the
+image unchanged (a blank capture) fails, and so does a capture that lacks any of the requested frames.
 
 ```
 py Scripts/pixel-pan-check.py                             # Release Runtime, 1280x720, route frames 60..123

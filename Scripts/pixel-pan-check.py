@@ -61,6 +61,13 @@ def mismatched_texels(prev, cur, dx, dy):
     return int(np.any(cur[ys, xs] != moved, axis=2).sum())
 
 
+def check_frame_range(indices, first, count):
+    """The capture exits 0 even when it dropped frames, so compare what it wrote with what was asked."""
+    if list(indices) == list(range(first, first + count)):
+        return []
+    return [f"asked for {count} frames from {first}, the manifest has {len(indices)}: {list(indices)}"]
+
+
 def check_sequence(frames):
     """`frames` is [(route frame, camera position, HxWx3+ image)]. Returns the failures, empty on a pass."""
     failures = []
@@ -78,6 +85,9 @@ def check_sequence(frames):
             else:
                 dx, dy = cam[0] - prev_cam[0], cam[1] - prev_cam[1]
                 moved = [moved[0] + abs(dx), moved[1] + abs(dy)]
+                # A blank capture matches any translation, so a camera step must also change the image.
+                if (dx, dy) != (0, 0) and not mismatched_texels(prev_texels, texels, 0, 0):
+                    failures.append(f"frame {index}: the camera moved ({dx}, {dy}) but the image did not change")
                 wrong = mismatched_texels(prev_texels, texels, dx, dy)
                 if wrong:
                     failures.append(f"frame {index}: {wrong} texels differ from frame {prev_index} "
@@ -149,6 +159,8 @@ def main():
     frames = load_frames(out_dir)
     write_pngs(out_dir, frames)
     failures = check_sequence(frames)
+    if not args.check_only:
+        failures += check_frame_range([index for index, _, _ in frames], args.first, args.count)
     for failure in failures:
         print(f"FAIL: {failure}")
     if not failures:

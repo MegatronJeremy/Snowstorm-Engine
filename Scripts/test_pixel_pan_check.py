@@ -65,6 +65,19 @@ def test_gap_in_frames_is_reported():
     assert any("not consecutive" in f for f in ppc.check_sequence(frames))
 
 
+def test_blank_capture_does_not_pass():
+    blank = np.zeros((720, 1280, 4), np.uint8)
+    frames = [(i, pose, blank) for i, pose, _ in _sequence()]
+    assert any("did not change" in f for f in ppc.check_sequence(frames))
+
+
+def test_truncated_capture_is_reported():
+    assert ppc.check_frame_range(list(range(60, 76)), 60, 16) == []
+    assert ppc.check_frame_range(list(range(60, 70)), 60, 16)
+    assert ppc.check_frame_range(list(range(66, 76)), 60, 16)
+    assert ppc.check_frame_range([], 60, 16)
+
+
 def test_scene_matches_the_script():
     scene = json.loads((ppc.ROOT / ppc.SCENE).read_text())
     camera = scene["Entities"][0]["Components"]["Snowstorm::CameraComponent"]
