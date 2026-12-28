@@ -67,11 +67,9 @@ namespace Snowstorm
 			uint32_t BRDFLutIndex = 0;
 			uint32_t PrefilteredMipCount = 0;
 			float IBLIntensity = 1.0f; // separate ambient dial for IBL (irradiance is already convolved)
-			// #163: when RT GI is active, fade the env-cube SPECULAR ambient by roughness. With GI on the
-			// diffuse indirect is scene-traced + occluded (giDiffuse), but the env-cube specular stays
-			// un-occluded; on rough surfaces its wide lobe acts as a second un-occluded ambient that overlaps
-			// the occluded diffuse GI and over-fills shadows vs a path-traced reference. 0 = off (old
-			// behavior), 1 = full linear roughness fade. Reuses a former pad slot (layout unchanged).
+			// #163: when RT GI is active, fade the env-cube SPECULAR ambient by roughness, on top of the
+			// GI-ratio occlusion in DefaultLit, so rough surfaces' wide lobe defers further to the traced GI.
+			// 0 = no fade, 1 = full linear roughness fade. Reuses a former pad slot (layout unchanged).
 			float GISpecAmbientFade = 0.0f;
 			float _IBLPad1 = 0.0f;
 			float _IBLPad2 = 0.0f;
