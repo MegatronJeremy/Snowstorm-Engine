@@ -259,6 +259,7 @@ namespace Snowstorm::CVars
 	CVar<int> ShadowCascadeCount{"render.shadow.cascades.count", 4, "Cascade count for the sun cascade fit, clamped to 1..4."};
 	CVar<float> ShadowCascadeLambda{"render.shadow.cascades.lambda", 0.7f, "Split blend for the sun cascade fit: 0 uniform, 1 logarithmic."};
 	CVar<float> ShadowCascadeBlend{"render.shadow.cascades.blend", 0.0f, "Fraction (0..1) of each sun cascade's depth range that cross-fades into the next cascade. 0 is hard selection; the band costs a second shadow lookup (#58)."};
+	CVar<float> ShadowCascadeDistance{"render.shadow.cascades.distance", 100.0f, "View depth in world units covered by the sun cascades, capped at the camera far plane (0 = the far plane). Fragments past it are unshadowed. A shorter distance gives smaller shadow texels (#58)."};
 	CVar<float> ShadowCascadeFade{"render.shadow.cascades.fade", 0.0f, "Fraction (0..1) of the shadowed depth range, ending at the last split, over which sun cascade shadows fade out. 0 is a hard edge (#58)."};
 
 	CVar<bool> ShadowSoft{"render.shadow.soft", true, "Soft shadows: 3x3 PCF for the raster shadow map; cone-sampled penumbra for RT shadows (each shadow ray jittered within the light's size, TAA-denoised). Off = hard single tap / single ray. Needs TAA (render.aa = TAA) for a clean RT penumbra.", CVarFlags::Persist};

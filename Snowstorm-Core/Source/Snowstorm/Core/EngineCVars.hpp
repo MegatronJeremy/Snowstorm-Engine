@@ -493,6 +493,7 @@ namespace Snowstorm::CVars
 	extern CVar<int> ShadowCascadeCount;
 	extern CVar<float> ShadowCascadeLambda;
 	extern CVar<float> ShadowCascadeBlend;
+	extern CVar<float> ShadowCascadeDistance;
 	extern CVar<float> ShadowCascadeFade;
 
 	// Soft shadows: 3x3 PCF for the raster shadow map; cone-sampled penumbra for RT shadows. Off = hard.
