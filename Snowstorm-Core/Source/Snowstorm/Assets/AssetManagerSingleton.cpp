@@ -1,6 +1,7 @@
 #include "AssetManagerSingleton.hpp"
 
 #include "Snowstorm/Assets/AssetImport.hpp"
+#include "Snowstorm/Assets/ReferenceClosure.hpp"
 #include "Snowstorm/Assets/VirtualPath.hpp"
 
 #include "AssetFileTime.hpp"
@@ -160,29 +161,10 @@ namespace Snowstorm
 	{
 		m_TextureRoles.clear();
 
-		auto stamp = [this](const AssetHandle h, const TextureRole role)
-		{
-			if (h.Value() == 0)
-				return;
-			const auto [it, inserted] = m_TextureRoles.try_emplace(h.Value(), role);
-			if (!inserted && it->second != role)
-				it->second = TextureRole::Unknown;
-		};
-
-		m_Registry.Iterate([this, &stamp](const AssetMetadata& meta)
-		                   {
-			if (meta.Type != AssetType::Material)
-				return;
-
-			MaterialAsset mat;
-			if (!MaterialAssetIO::Load(ResolveAssetPath(meta.Path), mat))
-				return;
-
-			stamp(mat.AlbedoTexture, TextureRole::Albedo);
-			stamp(mat.EmissiveTexture, TextureRole::Albedo);
-			stamp(mat.NormalTexture, TextureRole::Normal);
-			stamp(mat.MetallicRoughnessTexture, TextureRole::Mask);
-			stamp(mat.AOTexture, TextureRole::Mask); });
+		const MaterialLoader load = [](const AssetMetadata& meta, MaterialAsset& out)
+		{ return MaterialAssetIO::Load(ResolveAssetPath(meta.Path), out); };
+		for (const auto& [texture, role] : ComputeRegistryTextureRoles(m_Registry, load))
+			m_TextureRoles.emplace(texture, role);
 	}
 
 	TextureRole AssetManagerSingleton::GetTextureRole(const AssetHandle handle) const

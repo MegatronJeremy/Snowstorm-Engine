@@ -2,7 +2,6 @@
 
 #include "Snowstorm/Assets/AssetFileTime.hpp"
 #include "Snowstorm/Assets/DerivedData.hpp"
-#include "Snowstorm/Utility/EnginePaths.hpp"
 #include "Snowstorm/Utility/Hash.hpp"
 
 #include <nlohmann/json.hpp>
@@ -22,7 +21,7 @@ namespace Snowstorm
 
 	SourceHashIndex& SourceHashIndex::Get()
 	{
-		static SourceHashIndex s_Index(EngineAssetPath("Engine/cache/source-index.json"));
+		static SourceHashIndex s_Index(DerivedDataRoot() / "source-index.json");
 		return s_Index;
 	}
 

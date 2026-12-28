@@ -18,14 +18,15 @@ namespace Snowstorm
 		glm::vec4 Tint{1.0f};
 		uint32_t TextureIndex = 0;
 		uint32_t Flags = 0;
-		uint32_t _Pad0 = 0;
-		uint32_t _Pad1 = 0;
+		uint32_t EmissiveIndex = 0; // bindless, read only with kSpriteFlagEmissive
+		float EmissiveIntensity = 0.0f;
 		glm::vec4 UvRect{0.0f, 0.0f, 1.0f, 1.0f}; // xy offset, zw scale, in normalized texture space
 	};
 	static_assert(sizeof(SpriteInstance) == 112, "SpriteInstance layout must match Sprite.vert.hlsl");
 
 	inline constexpr uint32_t kSpriteFlagLinear = 1u;
-	inline constexpr uint32_t kSpriteFlagLit = 2u; // multiplied by the 2D light buffer
+	inline constexpr uint32_t kSpriteFlagLit = 2u;      // multiplied by the 2D light buffer
+	inline constexpr uint32_t kSpriteFlagEmissive = 4u; // adds the emissive texel after the light multiply
 
 	// Texel rect (x, y, w, h; origin top-left, the order rows are stored) to the UV offset and scale the vertex
 	// stage applies to the unit quad. A zero width or height selects the whole texture. The rect clamps to the
@@ -61,6 +62,9 @@ namespace Snowstorm
 		int32_t Order = 0;
 		uint32_t Sequence = 0; // final tie-break, so equal (Layer, Order) keeps a stable order across frames
 		uint32_t TextureIndex = 0;
+		bool Emissive = false; // has an emissive view, at EmissiveIndex
+		uint32_t EmissiveIndex = 0;
+		float EmissiveIntensity = 0.0f;
 	};
 
 	[[nodiscard]] inline glm::mat4 SpriteModelMatrix(const SpriteDraw& d)
@@ -116,6 +120,12 @@ namespace Snowstorm
 			inst.UvRect = d.UvRect;
 			inst.TextureIndex = d.TextureIndex;
 			inst.Flags = (d.Linear ? kSpriteFlagLinear : 0u) | (d.Lit ? kSpriteFlagLit : 0u);
+			if (d.Emissive && d.EmissiveIntensity > 0.0f)
+			{
+				inst.Flags |= kSpriteFlagEmissive;
+				inst.EmissiveIndex = d.EmissiveIndex;
+				inst.EmissiveIntensity = d.EmissiveIntensity;
+			}
 			out.push_back(inst);
 		}
 		return out;

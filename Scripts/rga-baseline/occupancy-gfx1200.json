@@ -532,23 +532,23 @@
       "permutations": 2
     },
     "Sprite.frag": {
-      "vgprs": 16.0,
-      "sgprs": 30.0,
+      "vgprs": 19.0,
+      "sgprs": 34.0,
       "lds": 0.0,
       "scratch": 0.0,
       "vgpr_spills": 0.0,
       "sgpr_spills": 0.0,
-      "isa_size": 532.0,
+      "isa_size": 812.0,
       "permutations": 2
     },
     "Sprite.vert": {
-      "vgprs": 22.0,
+      "vgprs": 28.0,
       "sgprs": 42.0,
       "lds": 0.0,
       "scratch": 0.0,
       "vgpr_spills": 0.0,
       "sgpr_spills": 0.0,
-      "isa_size": 544.0,
+      "isa_size": 580.0,
       "permutations": 2
     },
     "TemporalResolve.frag": {

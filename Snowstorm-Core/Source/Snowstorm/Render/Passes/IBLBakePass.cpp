@@ -91,7 +91,7 @@ namespace Snowstorm
 
 	void IBLBakePass::EnsureOutputTextures()
 	{
-		if (!NeedsDrain())
+		if (m_Outputs[0].IrradianceCube)
 		{
 			return; // already created (either path)
 		}

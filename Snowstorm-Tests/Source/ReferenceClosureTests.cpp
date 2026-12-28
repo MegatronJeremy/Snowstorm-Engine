@@ -101,6 +101,16 @@ TEST_CASE("A sprite texture is a closure texture with a sprite variant and no ma
 	CHECK(c.TextureRoles.at(tex.Value()) == TextureRole::Albedo);
 }
 
+TEST_CASE("A sprite's emissive map cooks as a sprite texture", "[referenceclosure]")
+{
+	Fixture f;
+	const AssetHandle glow = f.Add("/Game/t/glow.png", AssetType::Texture);
+
+	const auto c = f.Walk(Scene(R"({"Snowstorm::SpriteComponent":{"Emissive":")" + glow.ToString() + R"("}})"));
+
+	CHECK(c.SpriteTextures.contains(glow.Value()));
+}
+
 TEST_CASE("Two materials that disagree on a texture's slot leave its role Unknown", "[referenceclosure]")
 {
 	Fixture f;
@@ -255,4 +265,50 @@ TEST_CASE("A material file that is not JSON is reported as unresolved", "[refere
 
 	REQUIRE(c.Unresolved.size() == 1);
 	CHECK(c.Unresolved[0].find("bad.ssmat") != std::string::npos);
+}
+
+TEST_CASE("Run-time texture roles come from every material of the registry, not only the reached ones", "[referenceclosure]")
+{
+	Fixture f;
+	const AssetHandle tex = f.Add("/Game/t/x.png", AssetType::Texture);
+	MaterialAsset used;
+	used.AlbedoTexture = tex;
+	const AssetHandle usedH = f.AddMaterial("/Game/m/used.ssmat", used);
+	MaterialAsset unused;
+	unused.NormalTexture = tex;
+	f.AddMaterial("/Game/m/unused.ssmat", unused);
+
+	const auto c = f.Walk(Scene(R"({"Snowstorm::MaterialComponent":{"$asset":")" + usedH.ToString() + R"("}})"));
+
+	CHECK(c.TextureRoles.at(tex.Value()) == TextureRole::Albedo);
+	CHECK(ComputeRegistryTextureRoles(f.Registry, f.Loader()).at(tex.Value()) == TextureRole::Unknown);
+	// Unknown leaves the mip space to the request, and the albedo slot asks for sRGB.
+	CHECK(PlanTextureVariants(c, f.Registry, f.Loader()) ==
+	      std::set<TextureVariantCook>{{tex.Value(), TextureRole::Unknown, true}});
+}
+
+TEST_CASE("Texture variants are one per artifact a run asks for", "[referenceclosure]")
+{
+	Fixture f;
+	const AssetHandle shared = f.Add("/Game/t/shared.png", AssetType::Texture);
+	const AssetHandle mask = f.Add("/Game/t/mask.png", AssetType::Texture);
+	const AssetHandle sprite = f.Add("/Game/t/sprite.png", AssetType::Texture);
+	const AssetHandle overridden = f.Add("/Game/t/override.png", AssetType::Texture);
+	MaterialAsset mat;
+	mat.AlbedoTexture = shared;
+	mat.EmissiveTexture = shared;
+	mat.AOTexture = mask;
+	mat.MetallicRoughnessTexture = mask;
+	const AssetHandle matH = f.AddMaterial("/Game/m/a.ssmat", mat);
+
+	const auto c = f.Walk(Scene(R"({"Snowstorm::MaterialComponent":{"$asset":")" + matH.ToString() +
+	                            R"("},"Snowstorm::SpriteComponent":{"Texture":")" + sprite.ToString() +
+	                            R"("},"Snowstorm::MaterialOverridesComponent":{"Overrides":[{"Texture":")" +
+	                            overridden.ToString() + R"("}]}})"));
+
+	CHECK(PlanTextureVariants(c, f.Registry, f.Loader()) ==
+	      std::set<TextureVariantCook>{{shared.Value(), TextureRole::Albedo, true},
+	                                   {mask.Value(), TextureRole::Mask, false},
+	                                   {sprite.Value(), TextureRole::Sprite, true},
+	                                   {overridden.Value(), TextureRole::Unknown, true}});
 }

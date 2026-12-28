@@ -14,6 +14,13 @@ namespace Snowstorm
 	// get different entries, so two checkouts that disagree about an asset never overwrite each other.
 	[[nodiscard]] uint64_t DerivedDataKey(uint64_t sourceHash, uint32_t formatVersion, std::span<const std::byte> inputs);
 
+	// Engine/cache under the engine root, unless SetDerivedDataRoot moved it.
+	[[nodiscard]] std::filesystem::path DerivedDataRoot();
+
+	// Sends every artifact named through DerivedDataPath, and the source hash index, to another directory
+	// (AssetCook --out). Not synchronized: call it before the first cook or cache lookup.
+	void SetDerivedDataRoot(const std::filesystem::path& root);
+
 	// <cache root>/<kind>/<16 hex digits of key><extension>
 	[[nodiscard]] std::filesystem::path DerivedDataPath(std::string_view kind, uint64_t key, std::string_view extension);
 

@@ -1152,7 +1152,10 @@ namespace Snowstorm
 
 	bool VulkanContext::RecreateSwapchain()
 	{
-		// All in-flight work may still reference the old swapchain images; drain the GPU first.
+		// In-flight frames may still reference the old images. Handing the old swapchain to oldSwapchain and
+		// retiring it would avoid this drain, but frame fences do not cover presentation, so knowing when the old
+		// swapchain and its present semaphores are free needs VK_EXT_swapchain_maintenance1 present fences or
+		// acquire tracking. Runs only on resize, VSync toggle and OUT_OF_DATE (Render/README.md, "Device drains").
 		vkDeviceWaitIdle(m_Device);
 
 		DestroySwapchain();

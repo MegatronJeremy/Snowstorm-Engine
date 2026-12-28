@@ -3,6 +3,7 @@
 #include "Snowstorm/Assets/AssetRegistry.hpp"
 #include "Snowstorm/Assets/MaterialAsset.hpp"
 
+#include <compare>
 #include <functional>
 #include <map>
 #include <nlohmann/json_fwd.hpp>
@@ -37,6 +38,37 @@ namespace Snowstorm
 	// Loads the material a registry row names. The cook passes MaterialAssetIO::Load over the resolved path;
 	// tests pass a map lookup, which keeps the walk free of disk and project state.
 	using MaterialLoader = std::function<bool(const AssetMetadata&, MaterialAsset&)>;
+
+	// The one table of a material's texture slots: the role each stamps and the colour space the runtime
+	// requests it in. An empty slot (handle 0) is skipped.
+	void ForEachMaterialTexture(const MaterialAsset& material,
+	                            const std::function<void(AssetHandle, TextureRole, bool srgb)>& visit);
+
+	// The role every material-named texture has at run time: over EVERY material of the registry, not only the
+	// reached ones, because a disagreeing material no scene uses still makes the texture Unknown there, and the
+	// role is part of the cooked artifact's name. A material that does not load stamps nothing.
+	[[nodiscard]] std::map<uint64_t, TextureRole> ComputeRegistryTextureRoles(const AssetRegistry& registry,
+	                                                                          const MaterialLoader& loadMaterial);
+
+	// One cooked variant of a texture, the inputs Texture::DecodeCPU takes besides the file.
+	struct TextureVariantCook
+	{
+		uint64_t Texture = 0;
+		TextureRole Role = TextureRole::Unknown;
+		bool Srgb = true;
+
+		auto operator<=>(const TextureVariantCook&) const = default;
+	};
+
+	// Every texture variant a run of the closure's scenes asks for: each reached material slot, the sprite
+	// variant of sprite textures, and the sRGB request of a texture only a material override names. Overrides
+	// are not told apart, so the sRGB request of an override on an Unknown texture that a linear slot also
+	// names is missed.
+	[[nodiscard]] std::set<TextureVariantCook> PlanTextureVariants(const ReferenceClosure& closure, const AssetRegistry& registry,
+	                                                               const MaterialLoader& loadMaterial);
+
+	// Loads a registry material from a project on disk. False when it cannot be read or parsed.
+	[[nodiscard]] MaterialLoader ProjectMaterialLoader(const std::filesystem::path& assetDir);
 
 	// Walk scene -> meshes / materials / textures / audio -> material textures and shaders.
 	// A handle is any string in the scene JSON that spells a decimal UUID the registry knows: the reflected

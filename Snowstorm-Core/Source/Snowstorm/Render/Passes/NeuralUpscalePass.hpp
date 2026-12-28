@@ -31,7 +31,7 @@ namespace Snowstorm
 	public:
 		// Build/resize the pipelines, model, and sized resources for a (outWidth,outHeight) inference. MUST be
 		// called at graph-BUILD time (before AddPass), NOT inside the Execute lambda: a resize recreates the
-		// bindless-registered output view and drains the GPU (WaitIdle), which is illegal mid-command-recording.
+		// bindless-registered output view, which must exist before the graph declares the pass that writes it.
 		// Returns true once everything is ready (shaders compiled + resources sized); Infer no-ops until then.
 		bool PrepareResources(uint32_t outWidth, uint32_t outHeight);
 

@@ -243,7 +243,7 @@ namespace Snowstorm
 
 					// The scene targets above were (re)built at curMsaa; the scene material pipelines must match
 					// or the forward pass would mix a 4x target with 1x pipelines (validation error / no draw).
-					// Rebuild the cached material pipelines in place now — the GPU was drained above, and material
+					// Rebuild the cached material pipelines in place now — the old ones are retired, and material
 					// instances share the same Pipeline object, so the swap reaches them with no re-resolution.
 					// No-op on a plain resize (sample count unchanged). The sky pipeline self-heals in SkyPass.
 					m_World->GetSingleton<AssetManagerSingleton>().RebuildPipelinesForSampleCount(curMsaa);
