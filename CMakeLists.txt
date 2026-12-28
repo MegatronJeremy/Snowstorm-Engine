@@ -114,7 +114,7 @@ add_custom_target(stage)
 add_dependencies(stage stage-content)
 
 # Fails when a staged package would still run dxc for a shader the cook plans. Not part of `stage`: it
-# checks the cook, and CI builds it.
+# checks the cook, and CI runs it as a test.
 add_custom_target(stage-verify)
 add_dependencies(stage-verify stage)
 
@@ -222,6 +222,13 @@ endif()
 enable_testing()
 add_subdirectory(Snowstorm-Tests)
 add_subdirectory(Tools/AssetCook)
+
+# The package check as a test, on CI only: it copies the whole stage and cooks its shaders, which a local
+# ctest run should not pay. It builds in this tree, so it runs after the build, never during it.
+if(DEFINED ENV{CI} AND CMAKE_SOURCE_DIR STREQUAL SS_ENGINE_SOURCE_DIR)
+    add_test(NAME stage_ships_cooked_shaders
+        COMMAND ${CMAKE_COMMAND} --build "${CMAKE_BINARY_DIR}" --config $<CONFIG> --target stage-verify)
+endif()
 
 # 2. Set the default startup project for Visual Studio/Rider
 set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT "Snowstorm-Editor")
