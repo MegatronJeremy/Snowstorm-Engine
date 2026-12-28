@@ -34,6 +34,33 @@ namespace Snowstorm
 		uint32_t Dropped = 0;            // visible point lights past the cap
 	};
 
+	// MUST match Light2DInstance in Light2D.vert.hlsl field for field (std430).
+	struct Light2DInstance
+	{
+		glm::vec4 PositionRadius{0.0f}; // xyz world position, w radius
+		glm::vec4 ColorFalloff{0.0f};   // rgb colour times intensity, w falloff exponent
+	};
+	static_assert(sizeof(Light2DInstance) == 32, "Light2DInstance layout must match Light2D.vert.hlsl");
+
+	[[nodiscard]] inline std::vector<Light2DInstance> BuildLight2DInstances(const std::vector<Light2DDraw>& points)
+	{
+		std::vector<Light2DInstance> out;
+		out.reserve(points.size());
+		for (const Light2DDraw& light : points)
+		{
+			out.push_back({glm::vec4(light.Position, light.Radius), glm::vec4(light.Color * light.Intensity, light.Falloff)});
+		}
+		return out;
+	}
+
+	// The light buffer's size along one axis: the sprite target's size times the scale, at least one pixel.
+	// A scale outside [0.25, 1] is clamped, and NaN reads as 1.
+	[[nodiscard]] inline uint32_t Light2DBufferExtent(const uint32_t targetExtent, const float scale)
+	{
+		const float s = std::isnan(scale) ? 1.0f : std::clamp(scale, 0.25f, 1.0f);
+		return std::max(1u, static_cast<uint32_t>(std::ceil(static_cast<float>(targetExtent) * s)));
+	}
+
 	// (1 - (d/r)^2)^falloff: 1 at the centre with no crease there, 0 from the radius outwards.
 	[[nodiscard]] inline float Light2DAttenuation(const float distance, const float radius, const float falloff)
 	{

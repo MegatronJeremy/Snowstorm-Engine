@@ -36,6 +36,7 @@ TEST_CASE("SpriteComponent round-trips every reflected property", "[serialize][s
 	s.Layer = -3;
 	s.Order = 17;
 	s.Filter = SpriteFilter::Linear;
+	s.Lit = true;
 
 	World loaded;
 	Reload(world, loaded);
@@ -52,6 +53,7 @@ TEST_CASE("SpriteComponent round-trips every reflected property", "[serialize][s
 	CHECK(g.Layer == -3);
 	CHECK(g.Order == 17);
 	CHECK(g.Filter == SpriteFilter::Linear);
+	CHECK(g.Lit);
 }
 
 TEST_CASE("SpriteComponent writes no runtime state", "[serialize][sprite]")
@@ -92,4 +94,5 @@ TEST_CASE("Missing sprite keys load the component defaults", "[serialize][sprite
 	CHECK(g.Layer == d.Layer);
 	CHECK(g.Order == d.Order);
 	CHECK(g.Filter == d.Filter);
+	CHECK_FALSE(g.Lit);
 }
