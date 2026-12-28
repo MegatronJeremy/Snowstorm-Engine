@@ -1,8 +1,11 @@
 // CPU-only asset cook front end: needs no device and no active Project.
 //
 //   AssetCook --list --project <file.ssproj> [--scene <path>]...
-//   AssetCook --out <cacheRoot> --project <file.ssproj> [--scene <path>]...
+//   AssetCook --out <cacheRoot> --project <file.ssproj> [--scene <path>]... [--require-warm]
 //
+// --engine-root <dir> reads Engine/Shaders and Tools/dxc from another tree (the stage). --permutations <file>
+// names the permutation table, by default <engine root>/Scripts/shader-permutations.txt.
+// --require-warm fails when any stage had to run dxc, which proves a previous cook covers the plan.
 // --list prints the reference closure of the scenes (default: the project's StartScene). A relative --scene
 // resolves against the project directory, like StartScene.
 // --out cooks into <cacheRoot>, laid out like Engine/cache. It cooks shaders only: every engine shader (CVars,
@@ -11,10 +14,12 @@
 // Exit 2: usage.
 
 #include "Snowstorm/Assets/ReferenceClosure.hpp"
+#include "Snowstorm/Core/EngineCVars.hpp"
 #include "Snowstorm/Core/Log.hpp"
 #include "Snowstorm/Project/ProjectSerializer.hpp"
 #include "Snowstorm/Render/ShaderCache.hpp"
 #include "Snowstorm/Render/ShaderCookPlan.hpp"
+#include "Snowstorm/Render/ShaderResolve.hpp"
 #include "Snowstorm/Utility/EnginePaths.hpp"
 
 #include <algorithm>
@@ -35,8 +40,11 @@ namespace
 	struct Options
 	{
 		bool List = false;
+		bool RequireWarm = false;
 		fs::path Project;
 		fs::path Out;
+		fs::path EngineRoot;
+		fs::path Permutations;
 		std::vector<fs::path> Scenes;
 	};
 
@@ -49,6 +57,12 @@ namespace
 			const bool hasValue = i + 1 < argc;
 			if (a == "--list")
 				o.List = true;
+			else if (a == "--require-warm")
+				o.RequireWarm = true;
+			else if (a == "--engine-root" && hasValue)
+				o.EngineRoot = argv[++i];
+			else if (a == "--permutations" && hasValue)
+				o.Permutations = argv[++i];
 			else if (a == "--out" && hasValue)
 				o.Out = argv[++i];
 			else if (a == "--project" && hasValue)
@@ -63,7 +77,8 @@ namespace
 		}
 		if (o.List != o.Out.empty() || o.Project.empty())
 		{
-			std::cerr << "usage: AssetCook (--list | --out <cacheRoot>) --project <file.ssproj> [--scene <path>]...\n";
+			std::cerr << "usage: AssetCook (--list | --out <cacheRoot> [--require-warm]) --project <file.ssproj> [--scene <path>]...\n"
+			             "                 [--engine-root <dir>] [--permutations <file>]\n";
 			return std::nullopt;
 		}
 		return o;
@@ -80,10 +95,11 @@ namespace
 		return ResolveProjectAssetPath(assetDir, shader);
 	}
 
-	int CookShaders(const Project& project, const ReferenceClosure& closure, const fs::path& cacheRoot)
+	int CookShaders(const Project& project, const ReferenceClosure& closure, const Options& options)
 	{
 		const fs::path shaderDir = GetEngineRoot() / "Engine" / "Shaders";
-		const fs::path tableFile = GetEngineRoot() / "Scripts" / "shader-permutations.txt";
+		const fs::path tableFile = options.Permutations.empty() ? GetEngineRoot() / "Scripts" / "shader-permutations.txt"
+		                                                        : options.Permutations;
 		const ShaderPermutationTable table = LoadShaderPermutations(tableFile);
 		if (table.empty())
 		{
@@ -109,7 +125,7 @@ namespace
 		}
 
 		const std::vector<ShaderCookJob> jobs = PlanShaderCook(sources, shaderDir / "Mesh.vert.hlsl", materialShaders, table);
-		const fs::path cacheDir = cacheRoot / "shaders";
+		const fs::path cacheDir = options.Out / "shaders";
 
 		std::atomic<size_t> next = 0;
 		std::atomic<size_t> failed = 0;
@@ -141,7 +157,14 @@ namespace
 		for (std::thread& worker : workers)
 			worker.join();
 
-		std::cout << "shader stages " << jobs.size() - failed << " ok, " << failed << " failed -> " << cacheDir.string() << "\n";
+		const uint32_t compiled = g_ShaderResolveStats.dxcCompiles.load();
+		std::cout << "shader stages " << jobs.size() - failed << " ok, " << failed << " failed, " << compiled
+		          << " compiled by dxc -> " << cacheDir.string() << "\n";
+		if (options.RequireWarm && compiled != 0)
+		{
+			std::cerr << "FAIL: --require-warm, but " << compiled << " stages were not in the cache\n";
+			return 1;
+		}
 		return failed == 0 ? 0 : 1;
 	}
 
@@ -174,7 +197,7 @@ namespace
 			std::cout << FormatClosureReport(closure, registry);
 			return closure.Unresolved.empty() ? 0 : 1;
 		}
-		return CookShaders(project, closure, options.Out);
+		return CookShaders(project, closure, options);
 	}
 }
 
@@ -185,6 +208,10 @@ int main(const int argc, char** argv)
 	const std::optional<Options> options = ParseArgs(argc, argv);
 	if (!options)
 		return 2;
+
+	// Before the first GetEngineRoot(), which keeps its first answer.
+	if (!options->EngineRoot.empty())
+		CVars::EngineRoot.Set(options->EngineRoot.string());
 
 	try
 	{
