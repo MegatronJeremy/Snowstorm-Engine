@@ -155,3 +155,18 @@ TEST_CASE("SourceHashIndex treats a damaged index file as empty", "[ddc]")
 	CHECK_NOTHROW(hash = index.Hash(source));
 	CHECK(hash == HashFileContents(source));
 }
+
+TEST_CASE("Moving the derived data root moves every artifact path", "[ddc]")
+{
+	const TempDir dir;
+	const std::filesystem::path before = DerivedDataRoot();
+
+	SetDerivedDataRoot(dir.Path);
+	const std::filesystem::path blob = DerivedDataPath("texture", 1, ".sstex");
+	const std::filesystem::path mesh = MeshCacheIO::GetCachePath(1, 0);
+	SetDerivedDataRoot({});
+
+	CHECK(blob.parent_path() == dir.Path / "texture");
+	CHECK(mesh.parent_path() == dir.Path / "mesh");
+	CHECK(DerivedDataRoot() == before);
+}
