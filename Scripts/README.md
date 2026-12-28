@@ -90,6 +90,25 @@ Smoke proves a scene boots and settles. It cannot see a frame that is all magent
 
 **The Runtime resolves `startup.project` and `startup.scene` against the working directory first, then the engine root** (`ResolveStartupPath`), so a double-click works. A project, registry or scene it cannot load logs `[error]`, shows a message box (headless runs only log) and exits. It never renders an engine default sky over an empty world.
 
+## Pixel-perfect 2D pan (run after a change to the 2D camera or its upscale)
+
+`Scripts/pixel-pan-check.py` is the shimmer check of #340. `PixelPan.world` (16 pixels per unit, 320x180
+reference, one-texel art) is flown along `camera-paths/pixel-pan.json` under `camera.path`: a quarter texel per
+frame in x and an eighth in y on the fixed 60 Hz step, never sampling a half texel. It captures consecutive
+frames and requires every reference texel to be one flat block of screen pixels, and each frame to be the
+previous one translated by exactly the whole texels the snapped camera moved. A camera step that leaves the
+image unchanged (a blank capture) fails, and so does a capture that lacks any of the requested frames.
+
+```
+py Scripts/pixel-pan-check.py                             # Release Runtime, 1280x720, route frames 60..123
+py Scripts/pixel-pan-check.py --width 1366 --height 768   # letterboxed
+py Scripts/pixel-pan-check.py --check-only <dir>          # re-check a capture, no GPU
+```
+
+The script prints the Runtime command it runs, which can be launched on its own from the repo root. Frames,
+the pose manifest and two PNGs land in `Scripts/.pixel-pan/`. No golden image is involved, so it works on any
+adapter.
+
 ## GPU perf benchmark (run before/after any render-path change)
 
 `Scripts/perf-bench.py` is the GPU analogue of the smoke test: a golden-file microbenchmark gate.
