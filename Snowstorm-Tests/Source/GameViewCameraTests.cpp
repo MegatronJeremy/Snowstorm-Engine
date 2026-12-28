@@ -4,6 +4,7 @@
 #include "Snowstorm/Components/CameraTargetComponent.hpp"
 #include "Snowstorm/Components/DoNotSerializeComponent.hpp"
 #include "Snowstorm/Components/IDComponent.hpp"
+#include "Snowstorm/Components/PlayerStartComponent.hpp"
 #include "Snowstorm/Components/TransformComponent.hpp"
 #include "Snowstorm/Components/VisibilityComponents.hpp"
 #include "Snowstorm/Render/GameViewCamera.hpp"
@@ -135,4 +136,58 @@ TEST_CASE("GameViewBinding survives its camera being destroyed", "[gameview]")
 	CHECK_FALSE(reg.valid(game.Handle()));
 	CHECK_FALSE(binding.Update(reg, viewport.Handle(), false));
 	CHECK(ResolveViewportCamera(reg, viewport.Handle()) == editor.Handle());
+}
+
+TEST_CASE("Possessed play without a Primary camera spawns one at the PlayerStart", "[gameview]")
+{
+	World world;
+	auto& reg = world.GetRegistry();
+	const Entity viewport = world.CreateEntity("Viewport");
+	const Entity editor = AddEditorCamera(world, viewport);
+	reg.Ensure<TransformComponent>(editor.Handle());
+	reg.Write<TransformComponent>(editor.Handle()).Position = {0.0f, 0.0f, 15.0f};
+	reg.Write<CameraComponent>(editor.Handle()).PerspectiveFar = 1000.0f;
+	Entity start = world.CreateEntity("Start");
+	start.AddComponent<PlayerStartComponent>();
+	start.AddComponent<TransformComponent>();
+	start.WriteComponent<TransformComponent>().Position = {1.0f, 2.0f, 3.0f};
+
+	const entt::entity camera = SpawnPlayCameraIfNone(world, editor.Handle());
+	REQUIRE(reg.valid(camera));
+	CHECK(FindScenePrimaryCamera(reg) == camera);
+	CHECK(reg.Read<TransformComponent>(camera).Position == glm::vec3{1.0f, 2.0f, 3.0f});
+	CHECK(reg.Read<CameraComponent>(camera).PerspectiveFar == 1000.0f);
+	CHECK(SpawnPlayCameraIfNone(world, editor.Handle()) == entt::entity{entt::null});
+
+	GameViewBinding binding;
+	CHECK(binding.Update(reg, viewport.Handle(), true));
+	CHECK(ResolveViewportCamera(reg, viewport.Handle()) == camera);
+
+	// Stop's restore clears the scene, which takes the spawned camera and keeps the editor's.
+	world.ClearSceneEntities();
+	CHECK_FALSE(reg.valid(camera));
+	CHECK(reg.valid(editor.Handle()));
+}
+
+TEST_CASE("The spawned play camera falls back to the editor camera pose", "[gameview]")
+{
+	World world;
+	auto& reg = world.GetRegistry();
+	const Entity viewport = world.CreateEntity("Viewport");
+	const Entity editor = AddEditorCamera(world, viewport);
+	reg.Ensure<TransformComponent>(editor.Handle());
+	reg.Write<TransformComponent>(editor.Handle()).Position = {0.0f, 0.0f, 15.0f};
+
+	const entt::entity camera = SpawnPlayCameraIfNone(world, editor.Handle());
+	REQUIRE(reg.valid(camera));
+	CHECK(reg.Read<TransformComponent>(camera).Position == glm::vec3{0.0f, 0.0f, 15.0f});
+}
+
+TEST_CASE("Possessed play spawns no camera when the scene has a Primary one", "[gameview]")
+{
+	World world;
+	const Entity game = AddCamera(world, "Game", true);
+
+	CHECK(SpawnPlayCameraIfNone(world, entt::null) == entt::entity{entt::null});
+	CHECK(FindScenePrimaryCamera(world.GetRegistry()) == game.Handle());
 }

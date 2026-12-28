@@ -24,6 +24,7 @@ namespace Snowstorm
 		// Shared by the File menu items and the Ctrl+O / Ctrl+Shift+S shortcuts so both paths
 		// behave (and toast) identically.
 		void OpenSceneAction(EditorNotificationsSingleton& notify);
+		bool RefuseSaveWhilePossessing(EditorNotificationsSingleton& notify);
 		void SaveSceneAction(EditorNotificationsSingleton& notify);
 		void SaveSceneAsAction(EditorNotificationsSingleton& notify);
 

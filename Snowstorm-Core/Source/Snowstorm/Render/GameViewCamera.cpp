@@ -8,9 +8,48 @@
 #include "Snowstorm/Components/VisibilityComponents.hpp"
 #include "Snowstorm/Core/Log.hpp"
 #include "Snowstorm/Render/SceneBounds.hpp"
+#include "Snowstorm/World/Entity.hpp"
+#include "Snowstorm/World/SpawnPose.hpp"
 
 namespace Snowstorm
 {
+	entt::entity SpawnPlayCameraIfNone(World& world, const entt::entity editorCamera)
+	{
+		auto& reg = world.GetRegistry();
+		if (FindScenePrimaryCamera(reg) != entt::null)
+		{
+			return entt::null;
+		}
+
+		TransformComponent editorPose;
+		CameraComponent lens;
+		if (reg.valid(editorCamera))
+		{
+			if (reg.any_of<TransformComponent>(editorCamera))
+			{
+				editorPose = reg.Read<TransformComponent>(editorCamera);
+			}
+			if (reg.any_of<CameraComponent>(editorCamera))
+			{
+				lens = reg.Read<CameraComponent>(editorCamera);
+			}
+		}
+		lens.Primary = true;
+
+		const SpawnPose pose = SelectSpawnPose(reg, editorPose);
+		const entt::entity camera = world.CreateEntity("Player Camera").Handle();
+		reg.Ensure<TransformComponent>(camera);
+		reg.Ensure<CameraComponent>(camera);
+		auto& transform = reg.Write<TransformComponent>(camera);
+		transform.Position = pose.Position;
+		transform.Rotation = pose.Rotation;
+		reg.Write<CameraComponent>(camera) = lens;
+
+		SS_CORE_INFO("Play: no Primary camera, spawned one at the {}.",
+		             pose.FromPlayerStart ? "PlayerStart" : "editor camera");
+		return camera;
+	}
+
 	bool GameViewBinding::Update(TrackedRegistry& reg, const entt::entity viewport, const bool wantGameView)
 	{
 		const entt::entity camera = wantGameView ? FindScenePrimaryCamera(reg) : entt::entity{entt::null};
