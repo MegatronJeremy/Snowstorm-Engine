@@ -23,7 +23,7 @@ py Scripts/smoke-test.py --staged        # run the PACKAGE in build/stage/<confi
 py Scripts/smoke-test.py --strict        # enable deeper Vulkan validation (see below)
 ```
 
-`--staged` also fails an app whose exit log shows any shader stage compiled by dxc, since the stage cooks its shaders (Render README). That part has not run on a GPU.
+`--staged` also fails an app whose exit log shows any shader stage compiled by dxc, since the stage cooks its shaders (Render README). Runtime and Pong, which boot a `StartScene`, also fail on an `Asset cache miss:` line, meaning they cooked a mesh or texture themselves. The other apps only note it. The stage copies `Engine/cache` before it cooks, so on a warm machine this does not show that AssetCook alone covers them. Neither check has run on a GPU.
 
 `--exe <path> [--cwd <dir>]` smoke-tests one executable built outside this repository (a game consuming the engine as a submodule, such as Snowstorm-Doom): same environment, settle rule, timeout, `--frames`, `--strict`, `--headless`, `--scene`/`--project` and log scan as a built-in target, named after the exe's stem. A relative `--exe` and `--cwd` resolve against the directory the script is run from, which is also the default working directory, since a game resolves its own `Projects/...` against its root. Validation layers still come from this repository's vcpkg tree (`--triplet`). It excludes `--only` and `--staged`. `Scripts/test_smoke_test_exe.py` covers the resolution and flag rules GPU-free. A real run of an external game is unverified.
 

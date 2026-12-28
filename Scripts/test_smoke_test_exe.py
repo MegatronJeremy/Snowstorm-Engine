@@ -82,6 +82,15 @@ def test_staged_shader_problem():
     assert "could not be counted" in st.staged_shader_problem("[info] frames done")
 
 
+def test_staged_cache_misses():
+    log = ("[00:00:01] [info] SNOWSTORM: Asset cache miss: texture C:/s/a.jpg\r\n"
+           "[00:00:01] [info] SNOWSTORM: Shader stages: 0 cooked, 40 cached, 0 compiled by dxc\n"
+           "[00:00:02] [info] SNOWSTORM: Asset cache miss: mesh geometry C:/s/m.obj submesh 3\n")
+    assert st.staged_cache_misses(log) == ["Asset cache miss: texture C:/s/a.jpg",
+                                           "Asset cache miss: mesh geometry C:/s/m.obj submesh 3"]
+    assert st.staged_cache_misses("[info] Scene ready") == []
+
+
 if __name__ == "__main__":
     failed = 0
     for n, f in sorted(globals().items()):

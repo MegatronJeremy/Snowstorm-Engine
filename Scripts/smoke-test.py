@@ -57,6 +57,9 @@ from pathlib import Path
 # Targets that boot their own project. A Sandbox scene or project forced on them resolves its asset handles
 # against the wrong registry, so --scene and --project skip them.
 OWN_PROJECT_TARGETS = {"Pong"}
+# Targets that boot a staged project's StartScene, which is what the stage cooks meshes and textures for. The
+# other targets run scenes it does not cover, and the Editor reads assets no scene references.
+START_SCENE_TARGETS = {"Runtime", "Pong"}
 
 TARGETS = [
     ("Editor", "Snowstorm-Editor/{config}/Snowstorm-Editor.exe", None, {}),
@@ -310,6 +313,14 @@ def run_target(name: str, exe: Path, cwd: Path, frames: int, timeout: int,
         if problem:
             print(f"  FAIL: {problem}")
             ok = False
+        misses = staged_cache_misses(output)
+        if misses:
+            label = "FAIL" if name in START_SCENE_TARGETS else "note"
+            print(f"  {label}: {len(misses)} mesh or texture cache miss(es), first: {misses[0]}")
+            for miss in misses[1:10]:
+                print(f"    {miss}")
+            if name in START_SCENE_TARGETS:
+                ok = False
 
     if ok:
         print(f"  PASS: ran {frames} frames, assets settled, exit 0, no error markers.")
@@ -324,6 +335,11 @@ def staged_shader_problem(output: str) -> str | None:
     if int(counts[-1]):
         return f"the package compiled {counts[-1]} shader stage(s) with dxc (the stage cook misses them)"
     return None
+
+
+def staged_cache_misses(output: str) -> list[str]:
+    """The meshes and textures a run cooked itself because the cache did not hold them."""
+    return re.findall(r"Asset cache miss: [^\r\n]*", output)
 
 
 def headless_mode(flag: bool) -> bool:

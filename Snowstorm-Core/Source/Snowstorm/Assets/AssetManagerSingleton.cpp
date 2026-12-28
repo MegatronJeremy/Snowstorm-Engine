@@ -478,6 +478,7 @@ namespace Snowstorm
 		}
 		else if (ComputeMeshBoundsAssimp(filePath, sub.SubResource, bounds))
 		{
+			SS_CORE_INFO("Asset cache miss: mesh bounds {} submesh {}", filePath.string(), sub.SubResource);
 			(void)MeshMetaCacheIO::Save(filePath, sub.SubResource, bounds);
 			haveBounds = true;
 		}
@@ -686,6 +687,7 @@ namespace Snowstorm
 					else if (ComputeMeshBoundsFromVertices(done.Cooked.Vertices, bounds))
 					{
 						haveBounds = true;
+						SS_CORE_INFO("Asset cache miss: mesh bounds {} submesh {}", done.FilePath.string(), done.SubmeshIndex);
 						(void)MeshMetaCacheIO::Save(done.FilePath, done.SubmeshIndex, bounds);
 					}
 					if (haveBounds)
