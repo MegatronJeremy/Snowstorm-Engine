@@ -483,6 +483,7 @@ Worked example, the **asset pipeline** (the engine's biggest deliberate simplifi
   one is reused), and meshes go through `ImportModelAssets` (copy, `.ssmat` generation, registry rows, but no entities).
   `InstantiateImportedModel` spawns the entities and runs only when `ImportFile(path, true)` asks (*Import Asset* and
   the `--scene.bake` path through `ImportModel`). A Content Browser drop imports assets only, like Unity, Unreal and Godot.
+  The *Import Asset* file dialog takes its filters from `ImportFileDialogFilters`, built from the same extension table.
   It does not save the registry.
 
   **An asset's identity is `AssetRegistry`'s `Canonicalize`, and it has exactly one spelling.** A path

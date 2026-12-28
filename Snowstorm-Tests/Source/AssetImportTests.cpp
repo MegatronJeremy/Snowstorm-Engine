@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <fstream>
 #include <string>
+#include <vector>
 
 using namespace Snowstorm;
 namespace fs = std::filesystem;
@@ -64,6 +65,38 @@ TEST_CASE("ImportableExtensions agrees with AssetTypeFromExtension", "[assets][i
 	}
 	CHECK(std::none_of(exts.begin(), exts.end(), [](const char* e)
 	                   { return std::string(e) == ".dds"; }));
+}
+
+TEST_CASE("FileDialogPattern joins extensions into one wildcard list", "[assets][import]")
+{
+	CHECK(FileDialogPattern({"Scene", {"world"}}) == "*.world");
+	CHECK(FileDialogPattern({"Images", {"png", "jpg"}}) == "*.png;*.jpg");
+	CHECK(FileDialogPattern({"Nothing", {}}).empty());
+}
+
+TEST_CASE("Import dialog filters cover every importable extension, all of them first", "[assets][import]")
+{
+	const auto filters = ImportFileDialogFilters();
+	REQUIRE(filters.size() > 1);
+	CHECK(filters.front().Name == "All supported");
+
+	std::vector<std::string> expected;
+	for (const char* e : ImportableExtensions())
+	{
+		if (AssetTypeFromExtension(e) != AssetType::Scene)
+			expected.emplace_back(e + 1);
+	}
+	CHECK(filters.front().Extensions == expected);
+
+	std::vector<std::string> byType;
+	for (size_t i = 1; i < filters.size(); ++i)
+	{
+		CHECK(!filters[i].Extensions.empty());
+		byType.insert(byType.end(), filters[i].Extensions.begin(), filters[i].Extensions.end());
+	}
+	std::sort(expected.begin(), expected.end());
+	std::sort(byType.begin(), byType.end());
+	CHECK(byType == expected);
 }
 
 TEST_CASE("PlanImport with no project references the source in place", "[assets][import]")
