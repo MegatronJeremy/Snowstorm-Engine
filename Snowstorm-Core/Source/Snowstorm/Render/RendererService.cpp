@@ -1,5 +1,6 @@
 #include "RendererService.hpp"
 
+#include "Snowstorm/Render/AlphaModeRules.hpp"
 #include "Snowstorm/Core/Application.hpp"
 #include "Snowstorm/Core/Base.hpp"
 #include "Snowstorm/Core/EngineCVars.hpp"
@@ -66,11 +67,9 @@ namespace Snowstorm
 			uint32_t BRDFLutIndex = 0;
 			uint32_t PrefilteredMipCount = 0;
 			float IBLIntensity = 1.0f; // separate ambient dial for IBL (irradiance is already convolved)
-			// #163: when RT GI is active, fade the env-cube SPECULAR ambient by roughness. With GI on the
-			// diffuse indirect is scene-traced + occluded (giDiffuse), but the env-cube specular stays
-			// un-occluded; on rough surfaces its wide lobe acts as a second un-occluded ambient that overlaps
-			// the occluded diffuse GI and over-fills shadows vs a path-traced reference. 0 = off (old
-			// behavior), 1 = full linear roughness fade. Reuses a former pad slot (layout unchanged).
+			// #163: when RT GI is active, fade the env-cube SPECULAR ambient by roughness, on top of the
+			// GI-ratio occlusion in DefaultLit, so rough surfaces' wide lobe defers further to the traced GI.
+			// 0 = no fade, 1 = full linear roughness fade. Reuses a former pad slot (layout unchanged).
 			float GISpecAmbientFade = 0.0f;
 			float _IBLPad1 = 0.0f;
 			float _IBLPad2 = 0.0f;
@@ -705,14 +704,15 @@ namespace Snowstorm
 
 	namespace
 	{
-		bool IsAlphaMaskedBatch(const MaterialInstance* material)
+		ShadowCasterRoute RouteShadowBatch(const MaterialInstance* material)
 		{
 			if (!material)
 			{
-				return false;
+				return ShadowCasterRoute::Solid;
 			}
 			const Material::Constants& c = material->GetConstants();
-			return c.AlphaMaskEnabled != 0 && c.AlbedoTextureIndex != 0;
+			return RouteShadowCaster(c.AlphaMaskEnabled != 0, material->IsSortedTransparent(), c.AlbedoTextureIndex != 0,
+			                         c.BaseColor.a, c.AlphaCutoff);
 		}
 	}
 
@@ -751,7 +751,10 @@ namespace Snowstorm
 		{
 			if (batch.Instances.empty() || !batch.Mesh)
 				continue;
-			if (splitMasked && IsAlphaMaskedBatch(batch.MaterialInstance.get()))
+			const ShadowCasterRoute route = RouteShadowBatch(batch.MaterialInstance.get());
+			if (route == ShadowCasterRoute::Skip)
+				continue;
+			if (splitMasked && route == ShadowCasterRoute::AlphaTested)
 			{
 				anyMasked = true;
 				continue;
@@ -787,12 +790,13 @@ namespace Snowstorm
 
 		for (auto& batch : m_Batches)
 		{
-			if (batch.Instances.empty() || !batch.Mesh || !IsAlphaMaskedBatch(batch.MaterialInstance.get()))
+			if (batch.Instances.empty() || !batch.Mesh ||
+			    RouteShadowBatch(batch.MaterialInstance.get()) != ShadowCasterRoute::AlphaTested)
 				continue;
 
 			const Material::Constants& c = batch.MaterialInstance->GetConstants();
-			const ShadowMaskedPush push{lightViewProj, c.AlbedoTextureIndex, c.AlphaMaskEnabled, c.AlphaCutoff,
-			                            c.BaseColor.a};
+			// The shader's clip flag is on for every batch routed here: Blend carries no mask flag of its own.
+			const ShadowMaskedPush push{lightViewProj, c.AlbedoTextureIndex, 1u, c.AlphaCutoff, c.BaseColor.a};
 			m_CommandContext->PushConstants(&push, sizeof(push), 0);
 
 			WriteBatchInstancedDraw(batch, " in masked shadow pass");
