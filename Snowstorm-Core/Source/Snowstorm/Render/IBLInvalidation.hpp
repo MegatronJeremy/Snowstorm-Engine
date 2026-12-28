@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 
 #include <glm/glm.hpp>
 
@@ -31,6 +32,15 @@ namespace Snowstorm
 		k.ToSun = -sun.Direction / len;
 		k.Radiance = sun.Color * sun.Intensity;
 		return k;
+	}
+
+	// The lights the capture bakes from. Excluding the sun keeps its disk and glow out of both cubes, and so
+	// out of every indirect term that samples them. The sky pass evaluates the sun analytically and keeps it.
+	inline LightDataBlock IBLCaptureLights(LightDataBlock lights, const bool excludeSun)
+	{
+		if (excludeSun)
+			lights.LightCount = 0;
+		return lights;
 	}
 
 	// Compared against the last BAKED key, never the last frame's, so a slow drift accumulates until it
@@ -81,22 +91,50 @@ namespace Snowstorm
 		return static_cast<int>(framesInFlight) + 1;
 	}
 
-	// Running cost of re-bakes after the first bake: the WaitIdle stall each one pays, and what triggered it.
+	// Which of the two output map sets a bake writes, and when. A re-bake never touches the published set, so
+	// frames in flight keep sampling it and nothing has to drain the GPU. The set it does write was published
+	// until the previous bake, so it (and the shared env cube) is free only once that bake's frame has retired:
+	// framesInFlight ticks later.
+	struct IBLOutputRing
+	{
+		bool Filled = false; // the Front set holds a bake
+		uint32_t Front = 0;
+		uint32_t FramesSincePublish = 0;
+
+		uint32_t WriteSlot() const { return Filled ? 1u - Front : 0u; }
+		bool CanWrite(uint32_t framesInFlight) const { return !Filled || FramesSincePublish >= framesInFlight; }
+
+		void Publish()
+		{
+			Front = WriteSlot();
+			Filled = true;
+			FramesSincePublish = 0;
+		}
+
+		// Once per rendered frame. Saturates so a long session cannot wrap back below framesInFlight.
+		void Tick()
+		{
+			if (FramesSincePublish < std::numeric_limits<uint32_t>::max())
+				++FramesSincePublish;
+		}
+	};
+
+	// Running cost of re-bakes after the first bake: the CPU time each one takes to set up, and what triggered it.
 	struct IBLRebakeStats
 	{
 		int Count = 0;
 		int SunTriggered = 0;
-		double TotalStallMs = 0.0;
-		double MaxStallMs = 0.0;
+		double TotalCpuMs = 0.0;
+		double MaxCpuMs = 0.0;
 
-		void Record(double stallMs, bool sunTriggered)
+		void Record(double cpuMs, bool sunTriggered)
 		{
 			++Count;
 			SunTriggered += sunTriggered ? 1 : 0;
-			TotalStallMs += stallMs;
-			MaxStallMs = std::max(MaxStallMs, stallMs);
+			TotalCpuMs += cpuMs;
+			MaxCpuMs = std::max(MaxCpuMs, cpuMs);
 		}
 
-		double MeanStallMs() const { return Count > 0 ? TotalStallMs / Count : 0.0; }
+		double MeanCpuMs() const { return Count > 0 ? TotalCpuMs / Count : 0.0; }
 	};
 }

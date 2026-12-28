@@ -8,6 +8,11 @@
 
 namespace Snowstorm::CVars
 {
+	CVar<float> AssetFinalizeBudgetMs{"assets.finalize.budget_ms", 8.0f,
+	                                  "Milliseconds per frame the main thread may spend uploading async-loaded "
+	                                  "meshes and textures to the GPU. At least one upload runs per frame, so a "
+	                                  "single large asset can exceed it and 0 means one per frame."};
+
 	CVar<bool> CompressTextures{"cook.textures.compress", true,
 	                            "Block-compress cooked textures, by the role each is used in: BC1 opaque, "
 	                            "BC3 with alpha, BC5 for tangent-space normals. Measured on Sponza: cache "
@@ -109,6 +114,8 @@ namespace Snowstorm::CVars
 
 	CVar<int> ShadersOpt{"render.shaders.opt", -1, "dxc optimization level for non-debug shaders: -1 passes no flag (dxc's default, -O3), 0..3 pass -O0..-O3. Part of the .spv cache key. Startup-only; ignored with render.shaders.debug.", CVarFlags::ReadOnly};
 
+	CVar<bool> ShadersCookedStrict{"render.shaders.cooked.strict", false, "Log an [error] for every engine shader permutation the cooked store (Engine/cooked/shaders) should answer and does not, so a cooked build finds a call site the permutations table misses. Only meaningful after Scripts/cook-shaders.py --store. Startup-only.", CVarFlags::ReadOnly};
+
 	CVar<bool> Fp16{"render.fp16", true, "Allow the fp16 shader permutation (SS_FP16) and fp16 neural weights on devices that support them; off forces the fp32 path everywhere. Startup-only: it re-keys the .spv cache.", CVarFlags::ReadOnly};
 
 	CVar<int> WgAo{"render.wg.ao", 8, "Compute workgroup tile of the RT ambient-occlusion pass (AO.comp). Square workgroup side: 4, 8 or 16 (anything else uses 8). Compile-time (SS_WG_X/SS_WG_Y) and dispatch math move together. Startup-only: a non-default side is a new shader permutation that compiles at runtime.", CVarFlags::ReadOnly};
@@ -119,6 +126,8 @@ namespace Snowstorm::CVars
 	CVar<bool> AsPreferFastBuild{"render.as.prefer_fast_build", false, "Build BLAS and TLAS with PREFER_FAST_BUILD instead of PREFER_FAST_TRACE (default): cheaper builds, slower traces. Startup-only.", CVarFlags::ReadOnly};
 
 	CVar<bool> AsCompaction{"render.as.compaction", false, "Build each BLAS with ALLOW_COMPACTION, read back its compacted size and copy it into a smaller allocation when that saves memory. Costs one extra copy per BLAS at build time. Startup-only.", CVarFlags::ReadOnly};
+
+	CVar<bool> AsRebuildEveryFrame{"render.as.rebuild_every_frame", false, "Rebuild the TLAS and re-upload its tables on every frame while an RT effect is active, as dragging a mesh does. For measuring that cost."};
 
 	CVar<std::string> BakeScene{"scene.bake", "", "Bake a scene to Assets/Scenes/<name>.world then exit. Value: 'stress' (procedural) or a model path (.gltf/.glb/.obj/.fbx)", CVarFlags::ReadOnly};
 
@@ -179,7 +188,7 @@ namespace Snowstorm::CVars
 
 	CVar<float> Exposure{"render.exposure", 1.0f, "Linear exposure multiplier applied before tonemapping (1.0 = neutral). With render.exposure.auto it compensates the adapted exposure.", CVarFlags::Persist};
 
-	CVar<bool> ExposureAuto{"render.exposure.auto", true, "Histogram eye adaptation: expose each viewport from its own luminance. Off under quality capture and perf bench unless set explicitly.", CVarFlags::Persist};
+	CVar<bool> ExposureAuto{"render.exposure.auto", true, "Histogram eye adaptation: expose each viewport from its own luminance. Off under quality capture, perf bench and dataset export unless set explicitly.", CVarFlags::Persist};
 	CVar<float> ExposureAutoLowPercent{"render.exposure.auto.low", 50.0f, "Auto exposure: percentile of the luminance histogram where the metered range starts (darker pixels are ignored).", CVarFlags::Persist};
 	CVar<float> ExposureAutoHighPercent{"render.exposure.auto.high", 98.0f, "Auto exposure: percentile where the metered range ends (brighter pixels are ignored).", CVarFlags::Persist};
 	CVar<float> ExposureAutoMinEv{"render.exposure.auto.min_ev", -8.0f, "Auto exposure: lowest exposure, in stops (log2 of the multiplier).", CVarFlags::Persist};
@@ -227,7 +236,7 @@ namespace Snowstorm::CVars
 
 	CVar<int> Msaa{"render.msaa", 1, "Forward MSAA sample count: 1 = off, 2/4/8 = multisample the forward color+depth for geometric-edge AA, resolved before post. Does NOT cover the RT effects (single-sample G-buffer) or shader/specular aliasing. Applies live (targets + pipelines rebuilt on change); clamped to the device max.", CVarFlags::Persist};
 
-	CVar<int> DebugView{"render.debugview", 0, "Viewport debug overlay: 0 = Normal (tonemapped scene), 1 = Motion Vectors (per-pixel screen-space velocity as color; drives the velocity pass + tonemap debug branch, #44), 2 = Ambient Occlusion (DefaultLit outputs the isolated grayscale AO term for tuning RTAO, #118), 3 = Reflections (raw reflected albedo from the RT reflection trace, for verifying hit resolution, #118), 4 = Global Illumination (raw RT GI indirect term, for tuning intensity/range, #118), 5 = World Normals (the depth+normal prepass G-buffer, [-1,1] normal mapped to RGB, for verifying the half-res GI substrate, #124), 6 = Half-res GI raw (the raw half-res GI irradiance buffer, tonemapped, before the bilateral upsample, #124), 7 = Half-res GI denoised (the same buffer AFTER temporal accumulation + à-trous, the A/B against view 6 that shows what the denoiser did, #125), 8 = Half-res RT shadow raw (the noisy 1-ray/pixel stochastic aggregate shadow ratio before temporal+denoise), 9 = Half-res RT shadow denoised (the same buffer AFTER temporal + à-trous, the A/B against view 8)", CVarFlags::Persist};
+	CVar<int> DebugView{"render.debugview", 0, "Viewport debug overlay: 0 = Normal (tonemapped scene), 1 = Motion Vectors (per-pixel screen-space velocity as color; drives the velocity pass + tonemap debug branch, #44), 2 = Ambient Occlusion (DefaultLit outputs the isolated grayscale AO term for tuning RTAO, #118), 3 = Reflections (raw reflected albedo from the RT reflection trace, for verifying hit resolution, #118), 4 = Global Illumination (raw RT GI indirect term, for tuning intensity/range, #118), 5 = World Normals (the depth+normal prepass G-buffer, [-1,1] normal mapped to RGB, for verifying the half-res GI substrate, #124), 6 = Half-res GI raw (the raw half-res GI irradiance buffer, tonemapped, before the bilateral upsample, #124), 7 = Half-res GI denoised (the same buffer AFTER temporal accumulation + à-trous, the A/B against view 6 that shows what the denoiser did, #125), 8 = Half-res RT shadow raw (the noisy 1-ray/pixel stochastic aggregate shadow ratio before temporal+denoise), 9 = Half-res RT shadow denoised (the same buffer AFTER temporal + à-trous, the A/B against view 8), 10 = DDGI irradiance atlas (render.ddgi)", CVarFlags::Persist};
 
 	CVar<float> TaaBlend{"render.taa.blend", 0.9f, "TAA base history weight while moving (higher = smoother/more lag). Live-tunable (#44)", CVarFlags::Persist};
 
@@ -248,13 +257,18 @@ namespace Snowstorm::CVars
 	CVar<bool> LightClusterAssign{"render.lights.cluster", false, "EXPERIMENTAL (#66). Build per-cluster light lists on the CPU each frame (64 px tiles, 24 exponential depth slices, point and spot lights as range spheres) and keep their statistics for the Performance panel. Nothing shades from the lists yet, so it changes no pixels; it costs clusters x lights sphere tests per frame on the main thread.", CVarFlags::Persist};
 	CVar<int> LightClusterMaxPerCluster{"render.lights.cluster.max", 32, "Lights kept per cluster (fixed stride); overlapping lights past it are dropped and counted as overflow (render.lights.cluster)", CVarFlags::Persist};
 	CVar<bool> LightClusterShade{"render.lights.cluster.shade", false, "EXPERIMENTAL (#66). DefaultLit shades point and spot lights from the per-cluster lists instead of looping over every light (implies the CPU assignment of render.lights.cluster). Same lights in the same order, so pixels match unless a cluster overflows render.lights.cluster.max. Only the presented camera at the scene-target size uses the lists; render.scale != 1 and every other pass loop over all lights.", CVarFlags::Persist};
+	CVar<float> Lights2DScale{"render.lights2d.scale", 1.0f, "2D light buffer size as a fraction of the sprite target (Canvas2D lit sprites, #345). Clamped to [0.25, 1].", CVarFlags::Persist};
+	CVar<int> Lights2DMax{"render.lights2d.max", 64, "Point lights drawn into the 2D light buffer per viewport. Visible lights past it are dropped, keeping the lowest entity ids.", CVarFlags::Persist};
 	CVar<int> ShadowDirectionals{"render.shadow.directionals", 1, "Directional lights that get a raster shadow map: the primary uses the sun map, up to 3 more share one atlas (each costs a full scene depth pass). 1 = primary only. Ray-traced shadows ignore this (every casting directional traces).", CVarFlags::Persist};
 	CVar<bool> ShadowCascadeFit{"render.shadow.cascades.fit", false, "Compute the per-frame sun cascade fit (CascadeMath) for the primary directional. Consumed by render.shadow.cascades.render (#58)."};
 	CVar<bool> ShadowCascadeRender{"render.shadow.cascades.render", false, "Render the sun cascade fit into a 2x2 cascade atlas (needs render.shadow.cascades.fit). Lighting is unchanged unless render.shadow.cascades.shade samples it; the cost is one depth pass per cascade (#58)."};
 	CVar<bool> TransparentPass{"render.transparent", false, "EXPERIMENTAL (#82). Draw Blend-mode materials in a sorted back-to-front pass after the sky (depth test on, depth write off, no screen-space GI/AO/reflection/sun-shadow inputs), and leave them out of the camera depth prepass, DepthNormal and velocity passes. Off: Blend materials render as opaque.", CVarFlags::Persist};
-	CVar<bool> ShadowCascadeShade{"render.shadow.cascades.shade", false, "DefaultLit shades the sun from the cascade atlas instead of the single sun map (needs render.shadow.cascades.render). Hard cascade selection, no blend band or distance fade; fragments past the last split are unshadowed (#58)."};
+	CVar<bool> ShadowCascadeShade{"render.shadow.cascades.shade", false, "DefaultLit shades the sun from the cascade atlas instead of the single sun map (needs render.shadow.cascades.render). Fragments past the last split are unshadowed. See .blend and .fade (#58)."};
 	CVar<int> ShadowCascadeCount{"render.shadow.cascades.count", 4, "Cascade count for the sun cascade fit, clamped to 1..4."};
 	CVar<float> ShadowCascadeLambda{"render.shadow.cascades.lambda", 0.7f, "Split blend for the sun cascade fit: 0 uniform, 1 logarithmic."};
+	CVar<float> ShadowCascadeBlend{"render.shadow.cascades.blend", 0.0f, "Fraction (0..1) of each sun cascade's depth range that cross-fades into the next cascade. 0 is hard selection; the band costs a second shadow lookup (#58)."};
+	CVar<float> ShadowCascadeDistance{"render.shadow.cascades.distance", 100.0f, "View depth in world units covered by the sun cascades, capped at the camera far plane (0 = the far plane). Fragments past it are unshadowed. A shorter distance gives smaller shadow texels (#58)."};
+	CVar<float> ShadowCascadeFade{"render.shadow.cascades.fade", 0.0f, "Fraction (0..1) of the shadowed depth range, ending at the last split, over which sun cascade shadows fade out. 0 is a hard edge (#58)."};
 
 	CVar<bool> ShadowSoft{"render.shadow.soft", true, "Soft shadows: 3x3 PCF for the raster shadow map; cone-sampled penumbra for RT shadows (each shadow ray jittered within the light's size, TAA-denoised). Off = hard single tap / single ray. Needs TAA (render.aa = TAA) for a clean RT penumbra.", CVarFlags::Persist};
 
@@ -296,13 +310,24 @@ namespace Snowstorm::CVars
 
 	CVar<bool> IBL{"render.ibl", true, "Bake + use image-based lighting from the sky (off = analytic hemisphere ambient)", CVarFlags::Persist};
 
+	CVar<bool> IBLExcludeSun{"render.ibl.exclude_sun", false, "Bake the IBL cubes without the sun disk and glow, as the path tracer's sky does. Affects every indirect term that samples them (ambient, reflection and GI misses, hit ambient, DDGI), not the visible sky", CVarFlags::Persist};
+
 	CVar<float> IBLSunQuantumDeg{"render.ibl.sun_quantum_deg", 2.0f, "Re-bake the IBL maps once the sun direction has moved this many degrees from the baked one (0 = any change)", CVarFlags::Persist};
+
+	CVar<int> IBLCacheMaxMB{"render.ibl.cache.max_mb", 256, "Cap on Engine/cache/ibl in MB; after each save the least recently used .ssibl files are deleted until the total fits (0 = unbounded)", CVarFlags::Persist};
 
 	CVar<float> IBLIntensity{"render.ibl.intensity", 0.75f, "Multiplier on the IBL ambient contribution", CVarFlags::Persist};
 
-	CVar<float> GISpecAmbientFade{"render.gi.spec_ambient_fade", 1.0f, "When RT GI is active, fade the un-occluded env-cube SPECULAR ambient by roughness (0 = off/old behavior, 1 = full linear roughness fade). Rough surfaces' wide env-specular lobe otherwise acts as a second un-occluded ambient overlapping the occluded diffuse GI, over-filling shadows vs the path-traced reference.", CVarFlags::Persist};
+	CVar<float> GISpecAmbientFade{"render.gi.spec_ambient_fade", 1.0f, "When RT GI is active, fade the env-cube SPECULAR ambient by roughness (0 = no fade, 1 = full linear roughness fade), on top of the occlusion by the traced GI that is always applied. Lets rough surfaces' wide env-specular lobe defer further to the traced GI.", CVarFlags::Persist};
 
 	CVar<float> GIBounceAmbient{"render.gi.bounce_ambient", 0.5f, "#39: scale on the un-occluded IBL ambient added at each RT-GI secondary hit (0..1; 1 = old behavior). The GI gather is itself the indirect-diffuse estimator, so a full un-occluded ambient at every bounce double-counts the sky and floods shadowed nooks (residual over-brightness vs the path-traced reference after #163). Default 0.5 measured to improve FLIP AND SSIM on all viewpoints vs the reference; the path tracer injects no free ambient per bounce.", CVarFlags::Persist};
+
+	CVar<bool> DDGI{"render.ddgi", false, "DDGI probe volume: a scene-wide grid of ray-traced irradiance probes (needs an RT device). RT GI lights its hits from it (render.gi.ddgi), and debug view 10 shows the irradiance atlas.", CVarFlags::Persist};
+	CVar<float> DDGISpacing{"render.ddgi.spacing", 2.0f, "DDGI probe spacing in metres; grows until the grid fits render.ddgi.max_probes. Read when the volume is fitted (scene load).", CVarFlags::Persist};
+	CVar<int> DDGIMaxProbes{"render.ddgi.max_probes", 4096, "DDGI probe budget, clamped to [8, 16384]. Read when the volume is fitted (scene load).", CVarFlags::Persist};
+	CVar<int> DDGIRays{"render.ddgi.rays", 128, "DDGI rays per probe per frame, clamped to [32, 256].", CVarFlags::Persist};
+	CVar<float> DDGIHysteresis{"render.ddgi.hysteresis", 0.97f, "DDGI temporal blend: the weight kept from the previous frame (0 = no history).", CVarFlags::Persist};
+	CVar<bool> GIUseDDGI{"render.gi.ddgi", true, "RT GI: light each hit's indirect term from the DDGI volume (render.ddgi) instead of render.gi.bounce_ambient times the un-occluded sky cube. Not with render.gi.restir.", CVarFlags::Persist};
 
 	CVar<bool> RTHitLights{"render.rt.hit_lights", true, "Shade RT GI secondary hits with the scene's point/spot lights in addition to the sun, closing the bias against the reference path tracer's full NEE. Picks ONE light per hit in proportion to its unshadowed contribution and traces one extra shadow ray (the UE5 MegaLights estimator), so the cost is constant in the light count. Measured on Sponza: +0.7 to +0.9 dB PSNR vs the path tracer for ~+40% on the GI pass. GI only, since the same estimator in the reflection pass measured no gain at twice the cost.", CVarFlags::Persist};
 
@@ -563,7 +588,7 @@ namespace Snowstorm::CVars
 		{
 			return false;
 		}
-		if (QualityCaptureFrames.Get() <= 0 && PerfBenchFrames.Get() <= 0)
+		if (QualityCaptureFrames.Get() <= 0 && PerfBenchFrames.Get() <= 0 && !DatasetExport.Get())
 		{
 			return true;
 		}
@@ -575,7 +600,7 @@ namespace Snowstorm::CVars
 		if (!logged)
 		{
 			logged = true;
-			SS_CORE_INFO("Auto exposure off for this measured run (render.exposure {}); pass --render.exposure.auto to keep it", Exposure.Get());
+			SS_CORE_INFO("Auto exposure off for this measured or recorded run (render.exposure {}); pass --render.exposure.auto to keep it", Exposure.Get());
 		}
 		return false;
 	}
@@ -766,6 +791,11 @@ namespace Snowstorm::CVars
 		return GiMode.Get() == 1;
 	}
 
+	bool DDGIActive()
+	{
+		return DDGI.Get() && Renderer::IsRayTracingSupported();
+	}
+
 	bool GIRTActive()
 	{
 		// render.gi.mode == RT AND an RT-capable device. Mirrors ReflectionsRTActive; on a non-RT GPU the GI
@@ -794,6 +824,7 @@ namespace Snowstorm::CVars
 
 	CVar<bool> PathTraceEnvNee{"render.pathtrace.envnee", true, "Reference path tracer environment (sky) next-event estimation with MIS: each hit samples the analytic sky directly (a shadow ray) and MIS-combines it with the BSDF-continuation sky hit, cutting sky-lit variance (especially on glossy surfaces). Unbiased (the converged image is unchanged; only convergence speed differs). Off = sky arrives only via continuation rays (the pre-NEE integrator). Mainly a dev/A-B knob.", CVarFlags::Persist};
 	CVar<int> PathTraceSampler{"render.pathtrace.sampler", 0, "Reference path tracer sample generator (#156): 0 = PCG white noise (default), 1 = Owen-scrambled Sobol, padded per decision, seeded per pixel only (a function of pixel and sample index, so a Reset replays it). Unbiased: the converged image matches 0; only the low-sample error differs. Changing it restarts accumulation. Clamped to [0, 1].", CVarFlags::Persist};
+	CVar<bool> PathTraceValidReflection{"render.pathtrace.validreflection", false, "Reference path tracer (#155): bend the specular lobe's normal, per Cycles ensure_valid_reflection (two-root solve), so the reflection stays above the geometric surface at grazing glossy edges. Diffuse keeps the shading normal. Off by default: the converged image and committed quality baselines are unchanged. Changing it restarts accumulation.", CVarFlags::Persist};
 
 	CVar<bool> PathTraceEmissiveNee{"render.pathtrace.emissivenee", false, "Reference path tracer emissive-surface next-event estimation with MIS (#154): each hit samples a point on an emissive triangle (power-proportional, area-uniform) and MIS-combines it with the BSDF-continuation emissive hit. Unbiased: the converged image is unchanged, only the convergence of emissive lighting differs (small bright emitters stop being found only by chance). Textured emitters are picked by their factor only. Changing it restarts accumulation and rebuilds the TLAS.", CVarFlags::Persist};
 

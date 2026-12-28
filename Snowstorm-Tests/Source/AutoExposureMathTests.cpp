@@ -9,6 +9,7 @@
 #include <sstream>
 #include <string>
 
+#include "Snowstorm/Core/EngineCVars.hpp"
 #include "Snowstorm/Render/AutoExposureMath.hpp"
 
 using namespace Snowstorm::AutoExposure;
@@ -98,4 +99,24 @@ TEST_CASE("auto exposure: the shader and the C++ mirror use the same constants",
 	REQUIRE(std::stof(ShaderConstant(text, "AE_LOG_MIN")) == kLogMin);
 	REQUIRE(std::stof(ShaderConstant(text, "AE_LOG_MAX")) == kLogMax);
 	REQUIRE(std::stof(ShaderConstant(text, "AE_KEY")) == kKey);
+}
+
+TEST_CASE("Measured and recorded runs keep a fixed exposure", "[autoexposure]")
+{
+	using namespace Snowstorm;
+	REQUIRE(CVars::AutoExposureActive());
+
+	const int captureFrames = CVars::QualityCaptureFrames.Get();
+	CVars::QualityCaptureFrames.Set(1);
+	CHECK_FALSE(CVars::AutoExposureActive());
+	CVars::QualityCaptureFrames.Set(captureFrames);
+
+	const int benchFrames = CVars::PerfBenchFrames.Get();
+	CVars::PerfBenchFrames.Set(1);
+	CHECK_FALSE(CVars::AutoExposureActive());
+	CVars::PerfBenchFrames.Set(benchFrames);
+
+	CVars::DatasetExport.Set(true);
+	CHECK_FALSE(CVars::AutoExposureActive());
+	CVars::DatasetExport.Set(false);
 }

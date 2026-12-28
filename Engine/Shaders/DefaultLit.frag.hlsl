@@ -31,7 +31,7 @@ float4 SampleBindless(uint index, float2 uv)
 // map (the sun), or a tile rect for a spot in the shared atlas. PCF taps are CLAMPED to the rect so a
 // tap near a tile edge can't bleed into a neighbour tile. Manual PCF keeps the bindless SAMPLED_IMAGE
 // model (no comparison-sampler descriptor). NdotL drives a slope-scaled bias; ShadowStrength lightens.
-float SampleShadowFactor(uint texIndex, float4x4 lightViewProj, float4 atlasRect, float3 positionWS, float3 Ng, float NdotL, float biasScale = 1.0)
+float SampleShadowFactor(uint texIndex, float4x4 lightViewProj, float4 atlasRect, float3 positionWS, float3 Ng, float NdotL, float biasScale = 1.0, float depthBiasScale = 1.0)
 {
 	// Normal-offset bias (#59): shift the sample point along the geometric normal before projecting into
 	// light space, in WORLD units, scaled by the grazing angle (most acne is on surfaces near-parallel to
@@ -61,7 +61,7 @@ float SampleShadowFactor(uint texIndex, float4x4 lightViewProj, float4 atlasRect
 
 	// Depth bias: constant floor + slope-scaled term (more bias on surfaces grazing the light). The floor
 	// matters even for light-facing surfaces (texel quantization causes acne there too).
-	const float bias = (ShadowBias + ShadowBias * 4.0 * (1.0 - NdotL)) * biasScale;
+	const float bias = (ShadowBias + ShadowBias * 4.0 * (1.0 - NdotL)) * depthBiasScale;
 	const float currentDepth = ndc.z - bias;
 
 	// Atlas remap + tile clamp bounds (in atlas UV space). ShadowTexelSize is per full-texture texel;
@@ -257,12 +257,17 @@ float SampleSunShadow(DirectionalLight light, float3 positionWS, float3 Ng, floa
 	float4x4 viewProj = LightViewProj;
 	float4 atlasRect = float4(0, 0, 1, 1);
 	float biasScale = 1.0;
+	float depthBiasScale = 1.0;
+	// Sun cascade cross-fade and distance fade. Mirrors CascadeMath::ComputeSampleWeights.
+	uint nextCascade = 0;
+	float blend = 0.0;
+	float fade = 0.0;
 	if (light.ShadowSlot == 0)
 	{
 		texIndex = ShadowMapIndex;
 		if (CascadeCount != 0u && CascadeAtlasIndex != 0u)
 		{
-			// Hard cascade selection by the fit camera's view depth; past the last split the sun is unshadowed.
+			// Cascade selection by the fit camera's view depth. Past the last split the sun is unshadowed.
 			const float viewDepth = dot(CascadeViewDepthRow, float4(positionWS, 1.0));
 			uint cascade = 0;
 			[unroll] for (uint c = 0; c < 3; ++c)
@@ -277,6 +282,16 @@ float SampleSunShadow(DirectionalLight light, float3 positionWS, float3 Ng, floa
 			viewProj = CascadeViewProj[cascade];
 			atlasRect = CascadeAtlasRect[cascade];
 			biasScale = CascadeBiasScale[cascade];
+			depthBiasScale = CascadeDepthBiasScale[cascade];
+			if (viewDepth > CascadeBlendStart[cascade])
+			{
+				blend = (viewDepth - CascadeBlendStart[cascade]) / (CascadeSplits[cascade] - CascadeBlendStart[cascade]);
+				nextCascade = cascade + 1;
+			}
+			if (viewDepth > CascadeFadeStart)
+			{
+				fade = (viewDepth - CascadeFadeStart) / (CascadeSplits.w - CascadeFadeStart);
+			}
 		}
 	}
 	else
@@ -293,7 +308,22 @@ float SampleSunShadow(DirectionalLight light, float3 positionWS, float3 Ng, floa
 	{
 		return 1.0;
 	}
-	return SampleShadowFactor(texIndex, viewProj, atlasRect, positionWS, Ng, NdotL, biasScale);
+	// A loop, not a second call, keeps the one inlined PCF copy. The second pass only runs in a blend band.
+	float visibility = 1.0;
+	[loop] for (uint tap = 0; tap < 2; ++tap)
+	{
+		const float v = SampleShadowFactor(texIndex, viewProj, atlasRect, positionWS, Ng, NdotL, biasScale, depthBiasScale);
+		visibility = tap == 0 ? v : lerp(visibility, v, blend);
+		if (blend <= 0.0)
+		{
+			break;
+		}
+		viewProj = CascadeViewProj[nextCascade];
+		atlasRect = CascadeAtlasRect[nextCascade];
+		biasScale = CascadeBiasScale[nextCascade];
+		depthBiasScale = CascadeDepthBiasScale[nextCascade];
+	}
+	return lerp(visibility, 1.0, fade);
 }
 
 // Spot shadow: RT ray query (when RTShadowEnabled and this spot casts) or the shared raster atlas at the
@@ -422,9 +452,10 @@ float3 FresnelSchlickRoughness(float cosTheta, float3 F0, float roughness)
 // positionWS/Ng/pixelPos are only used by the RT reflection blend (SS_RAYTRACING); the raster build
 // ignores them. When useGIDiffuse != 0, the baked-irradiance DIFFUSE term is REPLACED by giDiffuse (the
 // traced 1-bounce GI): the diffuse indirect becomes scene-derived instead of the constant sky
-// approximation (Lumen/RTXGI model). Specular (env cube + RT reflection) is unaffected. giDiffuse already
-// carries the receiver albedo + GIIntensity; kd (metal energy) and ao still modulate it here.
-float3 ComputeIBL(float3 N, float3 V, float3 albedo, float3 F0, float roughness, float metallic, float ao, float3 positionWS, float3 Ng, float2 pixelPos, uint useGIDiffuse, float3 giDiffuse)
+// approximation (Lumen/RTXGI model). giIrradiance then also occludes the env-cube specular, and only the RT
+// reflection specular is unaffected. giDiffuse already carries the receiver albedo + GIIntensity; kd (metal
+// energy) and ao still modulate it here.
+float3 ComputeIBL(float3 N, float3 V, float3 albedo, float3 F0, float roughness, float metallic, float ao, float3 positionWS, float3 Ng, float2 pixelPos, uint useGIDiffuse, float3 giDiffuse, float3 giIrradiance)
 {
 	if (IrradianceCubeIndex == 0)
 	{
@@ -466,16 +497,20 @@ float3 ComputeIBL(float3 N, float3 V, float3 albedo, float3 F0, float roughness,
 	// diffuse below.
 	float3 specular = envRadiance * specWeight * IBLIntensity;
 
-	// #163: when RT GI is active the diffuse indirect above is scene-traced + occluded (giDiffuse), but this
-	// env-cube specular stays un-occluded. On ROUGH surfaces its wide lobe behaves like a second, un-occluded
-	// ambient that overlaps the occluded diffuse GI and over-fills shadows vs the path-traced reference (the
-	// whole measured RT-GI-on brightness gap traced to this term). Real engines feed rough specular from the
-	// same occluded scene radiance (Lumen's radiance cache), not an un-occluded skybox; lacking that here,
-	// fade the rough env-cube specular by roughness so it defers to the traced GI. Smooth surfaces keep it
-	// (a genuine mirror-ish reflection, and the RT reflection below replaces it for roughness < cutoff).
+	// With RT GI the env cube still holds the open sky, so this specular is attenuated twice. The roughness fade
+	// (#163) makes ROUGH surfaces, whose wide lobe overlaps the diffuse indirect, defer further to the traced
+	// GI: the ratio below is gathered around N, not over the specular lobe. Smooth surfaces keep the term, and
+	// the RT reflection below replaces it for roughness < cutoff.
 	if (useGIDiffuse != 0)
 	{
 		specular *= 1.0 - GISpecAmbientFade * saturate(roughness);
+
+		// The env cube is the open sky. The traced GI irradiance is what the scene actually delivers here, in the
+		// same E/PI units as the irradiance cube, so their ratio is the share of the sky this point sees: about 1
+		// under open sky, about 0 under a roof. It occludes the env specular the way a sky-visibility term would.
+		const float3 skyIrradiance = Cubemaps[NonUniformResourceIndex(IrradianceCubeIndex)].SampleLevel(LinearSampler, N, 0).rgb * IBLIntensity;
+		const float3 lumaWeights = float3(0.2126, 0.7152, 0.0722);
+		specular *= saturate(dot(giIrradiance, lumaWeights) / max(dot(skyIrradiance, lumaWeights) * max(GIIntensity, 1e-3), 1e-6));
 	}
 
 	// RT reflections (#129): for smooth surfaces, blend in the traced reflection of the ACTUAL scene. The
@@ -627,10 +662,11 @@ float4 main(PSInput i) : SV_Target0
 	// half-res buffer so the upsample can't blur albedo edges). 0 index = GI off this frame -> no indirect.
 	// Replaces the old inline per-pixel RayTraceGI (deleted): GI no longer traces in the forward shader.
 	float3 giIndirect = float3(0, 0, 0);
+	float3 giIrradiance = float3(0, 0, 0);
 	if (GITextureIndex != 0)
 	{
 		const float2 giUv = i.PositionCS.xy / max(RenderTargetSize, float2(1.0, 1.0)); // plain UV: effects jittered like geometry now
-		const float3 giIrradiance = Textures[NonUniformResourceIndex(GITextureIndex)].SampleLevel(LinearSampler, giUv, 0).rgb;
+		giIrradiance = Textures[NonUniformResourceIndex(GITextureIndex)].SampleLevel(LinearSampler, giUv, 0).rgb;
 		giIndirect = giIrradiance * albedo; // irradiance * receiver albedo = diffuse indirect response
 	}
 	// Debug view 4 = GI: output the (upsampled) indirect term for tuning intensity/range against the raw
@@ -835,8 +871,8 @@ float4 main(PSInput i) : SV_Target0
 
 	// 1-bounce RT diffuse GI (#118): when active, the traced indirect REPLACES the DIFFUSE ambient (Lumen/
 	// RTXGI model): the diffuse fill becomes scene-derived (color bleed, contact fill) instead of the
-	// constant sky guess. Specular ambient (env cube / RT reflection) is unaffected. Off => the baked/
-	// analytic diffuse as before.
+	// constant sky guess. It also occludes the env-cube specular (ComputeIBL), while the RT reflection is
+	// unaffected. Off => the baked/analytic diffuse as before.
 	uint useGI = 0;
 	float3 giDiffuse = float3(0, 0, 0);
 	if (GITextureIndex != 0)
@@ -848,7 +884,7 @@ float4 main(PSInput i) : SV_Target0
 	// Ambient: prefer split-sum IBL (baked from the sky) when available, since metals reflect the
 	// environment and specular picks up sky color. Falls back to the analytic hemisphere ambient (same
 	// zenith/horizon/ground colors the sky shows) when IBL isn't baked, so the look degrades gracefully.
-	float3 ambient = ComputeIBL(N, V, albedo, F0, roughness, metallic, ao, i.PositionWS, normalize(i.NormalWS), i.PositionCS.xy, useGI, giDiffuse);
+	float3 ambient = ComputeIBL(N, V, albedo, F0, roughness, metallic, ao, i.PositionWS, normalize(i.NormalWS), i.PositionCS.xy, useGI, giDiffuse, giIrradiance);
 	if (IrradianceCubeIndex == 0)
 	{
 		// No baked IBL: analytic hemisphere diffuse, OR the traced GI diffuse when GI replaces it.

@@ -2,6 +2,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
+#include <limits>
 
 #include "Snowstorm/Render/IBLInvalidation.hpp"
 
@@ -76,6 +77,18 @@ TEST_CASE("Sun appearing or disappearing re-bakes", "[render][ibl]")
 	REQUIRE_FALSE(SunNeedsRebake(none, none, kQuantum, kTol));
 }
 
+TEST_CASE("Excluding the sun leaves the capture without one, and toggling it re-bakes", "[render][ibl]")
+{
+	const LightDataBlock lights = SunBlock(Rotated(0));
+	const IBLSunKey with = MakeIBLSunKey(IBLCaptureLights(lights, false));
+	const IBLSunKey without = MakeIBLSunKey(IBLCaptureLights(lights, true));
+	REQUIRE(with.Present);
+	REQUIRE_FALSE(without.Present);
+	REQUIRE(SunNeedsRebake(with, without, kQuantum, kTol));
+	REQUIRE(SunNeedsRebake(without, with, kQuantum, kTol));
+	REQUIRE_FALSE(SunNeedsRebake(without, MakeIBLSunKey(IBLCaptureLights(SunBlock(Rotated(90)), true)), kQuantum, kTol));
+}
+
 TEST_CASE("Quantum 0 re-bakes on any direction change", "[render][ibl]")
 {
 	const IBLSunKey baked = MakeIBLSunKey(SunBlock(Rotated(0)));
@@ -91,16 +104,16 @@ TEST_CASE("SunAngleDeg measures the angle between two suns and is 0 without one"
 	REQUIRE(SunAngleDeg(a, IBLSunKey{}) == 0.0f);
 }
 
-TEST_CASE("IBLRebakeStats accumulates count, mean and max stall", "[ibl]")
+TEST_CASE("IBLRebakeStats accumulates count, mean and max CPU time", "[ibl]")
 {
 	IBLRebakeStats s;
-	REQUIRE(s.MeanStallMs() == 0.0);
+	REQUIRE(s.MeanCpuMs() == 0.0);
 	s.Record(2.0, true);
 	s.Record(6.0, false);
 	REQUIRE(s.Count == 2);
 	REQUIRE(s.SunTriggered == 1);
-	REQUIRE(s.MeanStallMs() == Catch::Approx(4.0));
-	REQUIRE(s.MaxStallMs == Catch::Approx(6.0));
+	REQUIRE(s.MeanCpuMs() == Catch::Approx(4.0));
+	REQUIRE(s.MaxCpuMs == Catch::Approx(6.0));
 }
 
 TEST_CASE("IBL bake plan: only the first bake computes the LUT and persists", "[ibl]")
@@ -130,4 +143,47 @@ TEST_CASE("IBL cache save maps on the frame that waits the readback's fence", "[
 		}
 		CHECK(mapFrame - framesInFlight == kArmFrame);
 	}
+}
+
+TEST_CASE("IBL output ring: the first bake writes set 0 without waiting", "[ibl]")
+{
+	IBLOutputRing ring;
+	CHECK(ring.CanWrite(3));
+	CHECK(ring.WriteSlot() == 0);
+	ring.Publish();
+	CHECK(ring.Front == 0);
+	CHECK(ring.WriteSlot() == 1);
+}
+
+// The set a re-bake writes was published until the previous bake, so frames recorded before that bake may
+// still sample it until framesInFlight frames have begun since.
+TEST_CASE("IBL output ring: a re-bake waits framesInFlight ticks and alternates sets", "[ibl]")
+{
+	for (uint32_t framesInFlight = 1; framesInFlight <= 4; ++framesInFlight)
+	{
+		IBLOutputRing ring;
+		ring.Publish();
+		for (uint32_t bake = 0; bake < 4; ++bake)
+		{
+			for (uint32_t tick = 0; tick < framesInFlight; ++tick)
+			{
+				CHECK_FALSE(ring.CanWrite(framesInFlight));
+				ring.Tick();
+			}
+			REQUIRE(ring.CanWrite(framesInFlight));
+			const uint32_t written = ring.WriteSlot();
+			CHECK(written != ring.Front);
+			ring.Publish();
+			CHECK(ring.Front == written);
+		}
+	}
+}
+
+TEST_CASE("IBL output ring: the tick count saturates", "[ibl]")
+{
+	IBLOutputRing ring;
+	ring.Publish();
+	ring.FramesSincePublish = std::numeric_limits<uint32_t>::max();
+	ring.Tick();
+	CHECK(ring.CanWrite(3));
 }

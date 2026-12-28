@@ -16,6 +16,10 @@ namespace Snowstorm
 		void Unmap() override;
 		void SetData(const void* data, size_t size, size_t offset = 0) override;
 
+		// Device-local only. Stages `data` now and records the copy at the head of the next begun frame, without
+		// a submit. The caller guarantees that no frame in flight reads this buffer (FrameSlotRing::Acquire).
+		void SetDataAtFrameStart(const void* data, size_t size);
+
 		uint64_t GetGPUAddress() const override;
 		size_t GetSize() const override { return m_Size; }
 		BufferUsage GetUsage() const override { return m_Usage; }
@@ -35,5 +39,7 @@ namespace Snowstorm
 
 		VkBufferUsageFlags m_UsageFlags = 0;
 		VkMemoryPropertyFlags m_MemoryProperties = 0;
+
+		bool m_QueuedFrameCopy = false; // SetDataAtFrameStart ran, so the destructor must cancel a pending copy
 	};
 }

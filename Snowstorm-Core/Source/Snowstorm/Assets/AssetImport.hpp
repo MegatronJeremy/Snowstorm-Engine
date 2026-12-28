@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Snowstorm/Assets/AssetTypes.hpp"
+#include "Snowstorm/Utility/FileDialog.hpp"
 
 #include <filesystem>
 #include <span>
@@ -15,6 +16,10 @@ namespace Snowstorm
 
 	// Every extension AssetTypeFromExtension maps to a type other than None, lowercase with the dot.
 	std::span<const char* const> ImportableExtensions();
+
+	// Filters of the Import Asset dialog: "All supported" (the initial selection), then one per importable
+	// type. Scenes are left out because ImportFile refuses them.
+	std::vector<FileDialogFilter> ImportFileDialogFilters();
 
 	// Folder under the project's asset directory an imported file of this type lands in when the caller
 	// names none; the layout of the sample project. Empty for types that are not imported by copy.

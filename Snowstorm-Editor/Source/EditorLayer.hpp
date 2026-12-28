@@ -3,6 +3,7 @@
 #include <Snowstorm.h>
 
 #include "Extension/EditorExtension.hpp"
+#include "Snowstorm/Render/GameViewCamera.hpp"
 
 namespace Snowstorm
 {
@@ -55,6 +56,9 @@ namespace Snowstorm
 		void InitializeActiveWorld();
 
 		bool TryLoadWorldFromFile(const std::string& scenePath);
+
+		// Ends a running play session without restoring its scene. Call before replacing the scene or World.
+		void EndPlayForSceneSwitch();
 		void LoadOrCreateStartupWorld();
 
 		// Queue a scene to load at the next frame boundary (see OnUpdate's pending-scene handling). Loading
@@ -152,5 +156,8 @@ namespace Snowstorm
 		// last frame's mode so OnUpdate can detect the edge.
 		bool m_WasPlaying = false;
 		std::string m_PlaySnapshot;
+
+		// The scene's Primary camera owns the viewport while possessed play has captured input (#68).
+		GameViewBinding m_GameView;
 	};
 }

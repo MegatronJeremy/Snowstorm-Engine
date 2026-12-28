@@ -85,7 +85,7 @@ Area guidance lives next to the code it concerns. These files are part of the ag
 | Touching | Read |
 |---|---|
 | a test or gate, perf or quality measurement, tuning, the benchmark route | [`Scripts/README.md`](Scripts/README.md) |
-| the renderer: descriptor sets, texture cook, shadows, alpha mode, 2D, shader hot-reload, IBL, tuning CVars | [`Snowstorm-Core/Source/Snowstorm/Render/README.md`](Snowstorm-Core/Source/Snowstorm/Render/README.md) |
+| the renderer: descriptor sets, texture cook, shadows, alpha mode, 2D, shader hot-reload, loading status, IBL, tuning CVars | [`Snowstorm-Core/Source/Snowstorm/Render/README.md`](Snowstorm-Core/Source/Snowstorm/Render/README.md) |
 | audio | [`Snowstorm-Core/Source/Snowstorm/Audio/README.md`](Snowstorm-Core/Source/Snowstorm/Audio/README.md) |
 | `Games/`, or how a game links and registers | [`Games/README.md`](Games/README.md) |
 | editor play modes, project selection | [`Snowstorm-Editor/README.md`](Snowstorm-Editor/README.md) |
@@ -163,7 +163,7 @@ the commit, or move the reference machine deliberately.
 
 ## Reference closure
 
-`Assets/ReferenceClosure.hpp` computes what a set of scenes reaches (#354): meshes, materials, textures with the role they cook as, audio and fragment shaders. A handle is any decimal string in the scene JSON that the registry knows, so a new component with an asset handle needs no table edit. `ComputeProjectClosure(assetDir, registryFile, scenes, closure)` runs it over a project on disk with no device and no active `Project` (`/Game/x` resolves to `<assetDir>/x`). A scene or material that cannot be read lands in `Unresolved`. `FormatClosureReport` prints a sorted, diffable listing. `ReferenceClosureTests` pin Sandbox's Sponza closure (25 meshes, 25 materials). Not yet wired into a tool: the `Tools/AssetCook` CLI, the CPU producers and the stage step are later PRs of the #354 plan. Built and run only by CI.
+`Assets/ReferenceClosure.hpp` computes what a set of scenes reaches (#354): meshes, materials, textures with the role they cook as, audio and fragment shaders. A handle is any decimal string in the scene JSON that the registry knows, so a new component with an asset handle needs no table edit. `ComputeProjectClosure(assetDir, registryFile, scenes, closure)` runs it over a project on disk with no device and no active `Project` (`/Game/x` resolves to `<assetDir>/x`). A scene or material that cannot be read, or a material naming an unregistered texture, lands in `Unresolved`. `FormatClosureReport` prints a sorted, diffable listing. `ReferenceClosureTests` pin Sandbox's Sponza closure (25 meshes, 25 materials). `AssetCook --list --project <file.ssproj> [--scene <path>]...` (`Tools/AssetCook`, built with the engine) prints that listing for the project's `StartScene` or the given scenes, and exits 1 on anything unresolved. The CTest `assetcook_list_sponza` pins Sponza's counts. `AssetCook --out <cacheRoot>` (same `--project`/`--scene`) cooks shaders, meshes and textures into `<cacheRoot>`, laid out like `Engine/cache`. `SetDerivedDataRoot` (`Assets/DerivedData`) redirects every `DerivedDataKey` artifact and the source hash index there. AssetCook does not save the index, whose keys are absolute paths of the cooking machine. Meshes get the geometry blob and bounds a run would write (a whole-file mesh only bounds, since a run has no blob for it). Textures get each variant `PlanTextureVariants` lists, with roles taken over every registry material as `RebuildTextureRoles` does, and with the project's settings, `SnowstormStartup.cfg` and `SS_*` variables applied. IBL is not cooked. Shaders go to `<cacheRoot>/shaders` with the runtime's own file names and stamps, since both call `CompileStageFileToSpirvCache` (`Render/ShaderCache`). It always fills the cache, whether or not a cooked store (Render README) holds the stage. `PlanShaderCook` lists every `Engine/Shaders/*.hlsl` and the closure's material shaders, times their `Scripts/shader-permutations.txt` features (`store` lines included), times RT on/off and fp16 on/off. It does not cook non-default `render.wg.*`, `render.shaders.debug` or `render.shaders.opt` variants. CTest `assetcook_sponza` runs it for Sandbox and `assetcook_sponza_warm` proves a second run cooks nothing. Neither is registered on this repository's CI, where the stage check below cooks the same project. The `stage` target runs this cook for each staged project with `--engine-root <stage>` (Render README), and CI checks it with the `stage_ships_cooked_assets` test (`--target stage-verify`, registered only when `CI` is set). That test and `assetcook_sponza*` set `SS_COOK_TEXTURES_COMPRESS=0`, because block compression in Debug costs tens of minutes, so the stage a CI test leaves behind holds uncompressed textures. A plain `stage` build compresses. `--require-warm` fails when any shader stage had to run dxc or any mesh or texture was not already there, and `--permutations` names the table, which the stage does not carry. Built and run only by CI.
 
 ## Staging a runnable build
 
@@ -214,8 +214,8 @@ path) for a shipped build. Verified rather than assumed: a staged run writes its
 `Engine/cache` and leaves the source tree's untouched, and since that path is `GetEngineRoot()/Engine/
 cache`, it is proof of which root won.
 
-`Engine/cache` is deliberately NOT staged: it is generated, and the stage must stay writable so a cold
-run populates it in place.
+`Engine/cache` is staged: whatever the build machine had warmed, plus the shaders, meshes and textures the stage cooks itself
+(see Reference closure). The stage stays writable, so anything still cold is cooked in place.
 
 **Each executable's whole output directory is copied**, not the exe plus `$<TARGET_RUNTIME_DLLS>`. That
 generator expression names only DLLs of directly linked imported targets and misses assimp's transitive
@@ -400,7 +400,7 @@ Keep those two in sync when adding a dependency.
 ## Git hygiene
 
 Work on a branch, merge through a pull request. See the branch/PR rule under Agent collaboration.
-`.gitignore` excludes everything generated: `build/`, `vcpkg/`, `.vs/`, `Engine/cache`, the local
+`.gitignore` excludes everything generated: `build/`, `vcpkg/`, `.vs/`, `Engine/cache`, `Engine/cooked`, the local
 config files (`Projects/*/Saved/`, `SnowstormConfig.cfg`, `SnowstormStartup.cfg`), captures and weights (`Dataset/`,
 `*.npy`, `*.ssnn`), downloaded tooling (`Tools/rga/`, `Tools/rdts/`), the PT reference cache
 (`Scripts/.quality-ref-cache/`), and all solution/project files (`*.sln`, `*.vcxproj*`, `*.cmake`,
@@ -465,8 +465,13 @@ Worked example, the **asset pipeline** (the engine's biggest deliberate simplifi
 - **What Snowstorm does instead, deliberately:** `Import` adds a `handle → path` row to a JSON registry,
   where the path is a mounted name (`/Game/...`) rather than wherever the file sat on the authoring
   machine. There IS a cook step now: meshes, textures, shaders and IBL cook to artifacts under
-  `Engine/cache`, keyed on a **content hash** (mtime is only a cheap gate), driven by `--cook.assets` or
-  *File > Cook Assets*. What is still missing is the `.meta` sidecar, hot-reload, async streaming, and a
+  `Engine/cache`, named by a **content hash** of the source and every cook input (`DerivedDataKey`, the
+  Unreal DDC model), driven by `--cook.assets` or *File > Cook Assets*. Two versions of one asset are two
+  entries, never one overwritten file. A mesh's source hash
+  (`MeshSourceHash`) also covers every external `buffers[].uri` of a `.gltf`, so editing only the `.bin`
+  re-cooks it. A `.glb` is hashed as one file, so external buffers it names are not covered. `SourceHashIndex` (`Engine/cache/source-index.json`, per checkout,
+  like git's index) maps a source's size and mtime to its hash, so a hit reads only the blob. A changed
+  stamp rehashes, and unchanged bytes still hit. What is still missing is the `.meta` sidecar, hot-reload, async streaming, and a
   GUID separate from the path. The honest upgrade path from here: `.meta` sidecars (which is also what
   would let a texture's compression role be overridden per asset rather than derived from material
   slots) → a file watcher → async streaming. Treat `AssetRegistry` / `AssetManagerSingleton` as the seam
@@ -478,6 +483,7 @@ Worked example, the **asset pipeline** (the engine's biggest deliberate simplifi
   one is reused), and meshes go through `ImportModelAssets` (copy, `.ssmat` generation, registry rows, but no entities).
   `InstantiateImportedModel` spawns the entities and runs only when `ImportFile(path, true)` asks (*Import Asset* and
   the `--scene.bake` path through `ImportModel`). A Content Browser drop imports assets only, like Unity, Unreal and Godot.
+  The *Import Asset* file dialog takes its filters from `ImportFileDialogFilters`, built from the same extension table.
   It does not save the registry.
 
   **An asset's identity is `AssetRegistry`'s `Canonicalize`, and it has exactly one spelling.** A path
@@ -538,7 +544,7 @@ buffers are released. Textures are not swept yet.
 
 - **Use the instrumentation that already exists BEFORE writing ad-hoc probes.** This engine already has
   rich, always-on timing/state readouts. Check them first instead of scattering `SS_CORE_WARN` probes:
-  - The editor's **Performance panel** (`Snowstorm-Editor/Source/System/SceneHierarchySystem.cpp`) shows
+  - The editor's **Performance panel** (`Snowstorm-Editor/Source/Panels/PerformancePanel.cpp`) shows
     per-phase + per-**system** CPU ms, per-**pass GPU** ms (timestamp scopes), draw/batch/instance/
     triangle counts, and cull stats, smoothed and heat-colored. A "which part of the frame is slow"
     question is usually answered by reading this, not by instrumenting.

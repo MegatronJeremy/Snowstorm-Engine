@@ -2,6 +2,10 @@
 #include <catch2/catch_approx.hpp>
 
 #include "Snowstorm/Math/CameraRoute.hpp"
+#include "Snowstorm/Render/PixelPerfect.hpp"
+
+#include <cmath>
+#include <cstdint>
 
 #include <string>
 
@@ -96,4 +100,26 @@ TEST_CASE("A bad route path fails cleanly", "[camera][route]")
 	CameraRoute route;
 	CHECK_FALSE(LoadCameraRoute(std::string(SS_REPO_ROOT) + "/does-not-exist.json", route));
 	CHECK(route.Empty());
+}
+
+// The 2D shimmer check (Scripts/pixel-pan-check.py) needs a sub-texel pan whose snapped steps do not depend on
+// rounding luck: a quarter texel per frame in x and an eighth in y, never sampled on a half texel.
+TEST_CASE("Pixel pan route steps the snapped camera on a fixed cadence", "[camera][route][2d]")
+{
+	CameraRoute route;
+	REQUIRE(LoadCameraRoute(std::string(SS_REPO_ROOT) + "/Projects/Sandbox/assets/camera-paths/pixel-pan.json", route));
+
+	constexpr float kPixelsPerUnit = 16.0f; // PixelPan.world
+	for (uint64_t frame = 0; frame <= 180; ++frame)
+	{
+		const OrbitPose pose = route.PoseAtTime(CameraPathTimeAtFrame(frame));
+		const auto f = static_cast<float>(frame);
+		CAPTURE(frame);
+		CHECK(pose.Yaw == 0.0f);
+		CHECK(pose.Pitch == 0.0f);
+		CHECK(std::round(SnapToTexel(pose.Position.x, kPixelsPerUnit, 320) * kPixelsPerUnit) ==
+		      std::floor(f * 0.25f + 0.625f));
+		CHECK(std::round(SnapToTexel(pose.Position.y, kPixelsPerUnit, 180) * kPixelsPerUnit) ==
+		      std::floor(f * 0.125f + 0.5625f));
+	}
 }

@@ -1,84 +1,71 @@
-﻿#include "MeshMetaCache.hpp"
+#include "MeshMetaCache.hpp"
 
+#include "Snowstorm/Assets/DerivedData.hpp"
+#include "Snowstorm/Assets/MeshSourceHash.hpp"
 #include "Snowstorm/Utility/JsonUtils.hpp"
 
-#include "Snowstorm/Utility/EnginePaths.hpp"
-
 #include <nlohmann/json.hpp>
+
 #include <fstream>
 
 namespace Snowstorm
 {
-	std::filesystem::path MeshMetaCacheIO::GetCachePath(const AssetHandle handle)
+	namespace
 	{
-		// Engine/cache/mesh/<handle>.json
-		return GetCachePathIn(EngineAssetPath("Engine/cache/mesh"), handle);
+		constexpr uint32_t kVersion = 2; // content-addressed name
+
+		std::filesystem::path EngineMeshCacheDir()
+		{
+			return DerivedDataPath("mesh", 0, ".json").parent_path();
+		}
 	}
 
-	std::filesystem::path MeshMetaCacheIO::GetCachePathIn(const std::filesystem::path& dir, const AssetHandle handle)
+	std::filesystem::path MeshMetaCacheIO::GetCachePathIn(const std::filesystem::path& dir, const uint64_t sourceHash, const int submeshIndex)
 	{
-		std::filesystem::path p = dir;
-		p /= handle.ToString();
-		p += ".json";
-		return p;
+		const uint64_t key = DerivedDataKey(sourceHash, kVersion, std::as_bytes(std::span(&submeshIndex, 1)));
+		return dir / DerivedDataPath("mesh", key, ".json").filename();
 	}
 
-	static std::optional<MeshMetaCache> Parse(const json& root, const AssetHandle handle)
+	std::filesystem::path MeshMetaCacheIO::GetCachePath(const uint64_t sourceHash, const int submeshIndex)
 	{
-		if (!root.is_object())
-			return std::nullopt;
-
-		if (!root.contains("Version") || root["Version"].get<uint32_t>() != MeshMetaCache::Version)
-			return std::nullopt;
-
-		MeshMetaCache meta{};
-		meta.Handle = handle;
-
-		if (root.contains("SourcePath"))
-			meta.SourcePath = root["SourcePath"].get<std::string>();
-
-		if (!root.contains("SourceWriteTime"))
-			return std::nullopt;
-		meta.SourceWriteTime = root["SourceWriteTime"].get<uint64_t>();
-
-		if (!root.contains("Bounds") || !root["Bounds"].is_object())
-			return std::nullopt;
-
-		const auto& b = root["Bounds"];
-		bool ok = true;
-		ok &= b.contains("Min") && JsonToVec(b["Min"], meta.Bounds.Box.Min);
-		ok &= b.contains("Max") && JsonToVec(b["Max"], meta.Bounds.Box.Max);
-		ok &= b.contains("SphereCenter") && JsonToVec(b["SphereCenter"], meta.Bounds.Sphere.Center);
-		ok &= b.contains("SphereRadius");
-		if (ok)
-			meta.Bounds.Sphere.Radius = b["SphereRadius"].get<float>();
-
-		if (!ok)
-			return std::nullopt;
-
-		return meta;
+		return GetCachePathIn(EngineMeshCacheDir(), sourceHash, submeshIndex);
 	}
 
-	std::optional<MeshMetaCache> MeshMetaCacheIO::Load(const AssetHandle handle)
+	std::optional<MeshBounds> MeshMetaCacheIO::Load(const std::filesystem::path& sourcePath, const int submeshIndex)
 	{
-		return LoadFrom(EngineAssetPath("Engine/cache/mesh"), handle);
+		return LoadFrom(EngineMeshCacheDir(), sourcePath, submeshIndex);
 	}
 
-	std::optional<MeshMetaCache> MeshMetaCacheIO::LoadFrom(const std::filesystem::path& dir, const AssetHandle handle)
+	std::optional<MeshBounds> MeshMetaCacheIO::LoadFrom(const std::filesystem::path& dir, const std::filesystem::path& sourcePath,
+	                                                    const int submeshIndex)
 	{
-		const auto path = GetCachePathIn(dir, handle);
+		const uint64_t sourceHash = MeshSourceHash(sourcePath);
+		if (sourceHash == 0)
+			return std::nullopt;
 
-		std::ifstream in(path);
+		std::ifstream in(GetCachePathIn(dir, sourceHash, submeshIndex));
 		if (!in.is_open())
 			return std::nullopt;
 
-		// A truncated or hand-edited file is a cache miss, never an exception.
-		const json root = json::parse(in, nullptr, false);
-		if (root.is_discarded())
+		const json root = json::parse(in, nullptr, /*allow_exceptions=*/false);
+		if (!root.is_object() || !root.contains("Version") || root["Version"] != kVersion || !root.contains("Bounds") || !root["Bounds"].is_object())
 			return std::nullopt;
+
+		// JsonToVec checks arity only, so a wrong element type throws and is a miss like any other damage.
 		try
 		{
-			return Parse(root, handle);
+			MeshBounds bounds{};
+			const auto& b = root["Bounds"];
+			bool ok = true;
+			ok &= b.contains("Min") && JsonToVec(b["Min"], bounds.Box.Min);
+			ok &= b.contains("Max") && JsonToVec(b["Max"], bounds.Box.Max);
+			ok &= b.contains("SphereCenter") && JsonToVec(b["SphereCenter"], bounds.Sphere.Center);
+			ok &= b.contains("SphereRadius") && b["SphereRadius"].is_number();
+			if (!ok)
+				return std::nullopt;
+			bounds.Sphere.Radius = b["SphereRadius"].get<float>();
+
+			return bounds;
 		}
 		catch (const json::exception&)
 		{
@@ -86,48 +73,27 @@ namespace Snowstorm
 		}
 	}
 
-	bool MeshMetaCacheIO::Save(const MeshMetaCache& meta)
+	bool MeshMetaCacheIO::Save(const std::filesystem::path& sourcePath, const int submeshIndex, const MeshBounds& bounds)
 	{
-		return SaveTo(EngineAssetPath("Engine/cache/mesh"), meta);
+		return SaveTo(EngineMeshCacheDir(), sourcePath, submeshIndex, bounds);
 	}
 
-	bool MeshMetaCacheIO::SaveTo(const std::filesystem::path& dir, const MeshMetaCache& meta)
+	bool MeshMetaCacheIO::SaveTo(const std::filesystem::path& dir, const std::filesystem::path& sourcePath, const int submeshIndex,
+	                             const MeshBounds& bounds)
 	{
-		const auto path = GetCachePathIn(dir, meta.Handle);
-		std::filesystem::create_directories(path.parent_path());
-
-		json root;
-		root["Version"] = MeshMetaCache::Version;
-		root["Handle"] = meta.Handle.ToString();
-		root["SourcePath"] = meta.SourcePath.generic_string();
-		root["SourceWriteTime"] = meta.SourceWriteTime;
+		const uint64_t sourceHash = MeshSourceHash(sourcePath);
+		if (sourceHash == 0)
+			return false;
 
 		json b;
-		b["Min"] = VecToJson(meta.Bounds.Box.Min);
-		b["Max"] = VecToJson(meta.Bounds.Box.Max);
-		b["SphereCenter"] = VecToJson(meta.Bounds.Sphere.Center);
-		b["SphereRadius"] = meta.Bounds.Sphere.Radius;
-		root["Bounds"] = std::move(b);
+		b["Min"] = VecToJson(bounds.Box.Min);
+		b["Max"] = VecToJson(bounds.Box.Max);
+		b["SphereCenter"] = VecToJson(bounds.Sphere.Center);
+		b["SphereRadius"] = bounds.Sphere.Radius;
+		const json root = {{"Version", kVersion}, {"Bounds", std::move(b)}};
 
-		// atomic-ish: write temp then rename
-		const auto tmp = path.string() + ".tmp";
-		{
-			std::ofstream out(tmp, std::ios::trunc);
-			if (!out.is_open())
-				return false;
-			out << root.dump(2);
-		}
-
-		std::error_code ec;
-		std::filesystem::rename(tmp, path, ec);
-		if (ec)
-		{
-			// fallback: try remove + rename
-			std::filesystem::remove(path, ec);
-			ec.clear();
-			std::filesystem::rename(tmp, path, ec);
-		}
-
-		return !ec;
+		return WriteFileAtomic(GetCachePathIn(dir, sourceHash, submeshIndex),
+		                       [&](std::ostream& out)
+		                       { return static_cast<bool>(out << root.dump(2)); });
 	}
 }

@@ -1,8 +1,11 @@
 #pragma once
 
+#include <array>
+
 #include "Snowstorm/Assets/UnreferencedEviction.hpp"
 #include "Snowstorm/Lighting/LightingUniforms.hpp"
 #include "Snowstorm/Render/Buffer.hpp"
+#include "Snowstorm/Render/IBLInvalidation.hpp"
 #include "Snowstorm/Render/Pipeline.hpp"
 #include "Snowstorm/Render/RenderGraph.hpp"
 #include "Snowstorm/Render/Sampler.hpp"
@@ -22,9 +25,9 @@ namespace Snowstorm
 	class IBLBakePass final
 	{
 	public:
-		// Make the IBL maps for the given environment available this frame. Two paths, both gated by
-		// RenderSystem (GPU already drained via Renderer::WaitIdle before the call, since either path updates
-		// the bindless set):
+		// Make the IBL maps for the given environment available this frame. The first call creates the output
+		// textures, which no frame in flight can reference. A re-bake writes the set that is not published
+		// (IBLOutputRing) and RenderSystem asks CanRebake first. Neither drains the GPU. Two paths:
 		//   * DISK-CACHE HIT (#34): the maps for this environment's hash are on disk -> create the output
 		//     textures and upload the cached bytes (SetCubeData / SetData). No shaders, no pipelines, no compute
 		//     -- this is the ~300 ms cold-bake skip. Fully synchronous; marks baked immediately.
@@ -39,13 +42,25 @@ namespace Snowstorm
 		// save is pending. Call once per frame from RenderSystem after the bake frame. Cold path only.
 		void PumpCacheSave();
 
-		// Release bake objects whose frames have retired. Call once per frame, baked or not.
-		void AdvanceFrame() { m_BakeRetire.Advance(); }
+		// Release bake objects whose frames have retired and age the unpublished set. Call once per frame,
+		// baked or not.
+		void AdvanceFrame()
+		{
+			m_BakeRetire.Advance();
+			m_Ring.Tick();
+		}
+
+		// False while frames in flight may still read the set a re-bake would write.
+		[[nodiscard]] bool CanRebake() const;
 
 		// Bake objects still waiting for their frames to retire (bounded; pinned by a test of the queue).
 		[[nodiscard]] size_t PendingRetireCount() const { return m_BakeRetire.Size(); }
 
 		[[nodiscard]] bool IsBaked() const { return m_Baked; }
+
+		// True once any bake is published. Stays true across Invalidate(), so consumers keep the old maps
+		// until the re-bake replaces them.
+		[[nodiscard]] bool HasPublishedMaps() const { return m_Ring.Filled; }
 
 		// Force the next AddBakePasses to re-bake (clears m_Baked). Call when the inputs the maps were
 		// baked from change — the sky/environment or the sun — e.g. after a scene load. Without this the
@@ -54,21 +69,30 @@ namespace Snowstorm
 		// dispatches re-run. Implements the "re-bake on environment change" follow-up (#64).
 		void Invalidate() { m_Baked = false; }
 
-		// Bindless indices of the baked maps (valid once IsBaked()). 0 before the bake.
+		// Bindless indices of the published maps (valid once HasPublishedMaps()).
 		[[nodiscard]] uint32_t IrradianceIndex() const;
 		[[nodiscard]] uint32_t PrefilteredIndex() const;
 		[[nodiscard]] uint32_t BRDFLutIndex() const;
 		[[nodiscard]] uint32_t PrefilteredMipCount() const;
 
-		// The baked map textures, so the consuming pass can declare Reads{Sampled} on them. Null before bake.
-		[[nodiscard]] const Ref<Texture>& IrradianceCube() const { return m_IrradianceCube; }
-		[[nodiscard]] const Ref<Texture>& PrefilteredCube() const { return m_PrefilteredCube; }
+		// The published map textures, so the consuming pass can declare Reads{Sampled} on them. Null before bake.
+		[[nodiscard]] const Ref<Texture>& IrradianceCube() const { return Published().IrradianceCube; }
+		[[nodiscard]] const Ref<Texture>& PrefilteredCube() const { return Published().PrefilteredCube; }
 		[[nodiscard]] const Ref<Texture>& BRDFLut() const { return m_BRDFLut; }
 
 	private:
-		// The output maps (cubes + LUT + views + sampler). Needed by BOTH paths — the cache-hit path uploads
-		// into these, the miss path computes into them. Registers the views in the bindless arrays (updates the
-		// bindless descriptor set — caller must have drained the GPU first). Idempotent.
+		struct OutputSet
+		{
+			Ref<Texture> IrradianceCube;         // diffuse irradiance
+			Ref<TextureView> IrradianceCubeView; // full-cube sampled view (kept alive; read by FrameCB)
+			Ref<Texture> PrefilteredCube;        // specular prefiltered env (mip = roughness)
+			Ref<TextureView> PrefilteredCubeView;
+		};
+
+		[[nodiscard]] const OutputSet& Published() const { return m_Outputs[m_Ring.Front]; }
+
+		// The output maps (both cube sets + LUT + views). Needed by BOTH paths — the cache-hit path uploads
+		// into these, the miss path computes into them. Registers the views in the bindless arrays. Idempotent.
 		void EnsureOutputTextures();
 
 		// The four bake compute pipelines + the intermediate env cube. Only the MISS path needs these; the
@@ -76,8 +100,13 @@ namespace Snowstorm
 		// compiling (async) — the caller retries next frame. Idempotent.
 		bool EnsureBakePipelines();
 
-		// Upload cached bytes into the output textures (cache-hit path). Marks baked.
+		// Upload cached bytes into the unpublished set and publish it (cache-hit path). Marks baked.
 		void UploadFromCache(const struct CookedIBL& ibl);
+
+		// Empty compute pass that only declares reads of the published maps. The graph then leaves them
+		// sampleable before any consumer, including the compute effects that sample them bindlessly without
+		// declaring it.
+		void AddPublishPass(RenderGraph& graph);
 
 		// Append a graph pass that reads the just-baked maps back into m_ReadbackBuffers (miss path, cold only).
 		void AddReadbackPass(RenderGraph& graph);
@@ -87,13 +116,11 @@ namespace Snowstorm
 		Ref<Pipeline> m_PrefilterPipeline;  // env cube -> prefiltered (roughness mips) cube
 		Ref<Pipeline> m_BRDFLutPipeline;    // BRDF integration LUT (2D)
 
-		Ref<Texture> m_EnvCube;                // captured sky environment (HDR)
-		Ref<TextureView> m_EnvCubeView;        // full-cube sampled view (kept alive; bound during convolution)
-		Ref<Texture> m_IrradianceCube;         // diffuse irradiance
-		Ref<TextureView> m_IrradianceCubeView; // full-cube sampled view (kept alive; read by FrameCB)
-		Ref<Texture> m_PrefilteredCube;        // specular prefiltered env (mip = roughness)
-		Ref<TextureView> m_PrefilteredCubeView;
-		Ref<Texture> m_BRDFLut; // 2D BRDF integration LUT
+		Ref<Texture> m_EnvCube;         // captured sky environment (HDR)
+		Ref<TextureView> m_EnvCubeView; // full-cube sampled view (kept alive; bound during convolution)
+		std::array<OutputSet, 2> m_Outputs;
+		IBLOutputRing m_Ring;
+		Ref<Texture> m_BRDFLut; // 2D BRDF integration LUT, environment-independent so written once
 		Ref<TextureView> m_BRDFLutView;
 		Ref<Sampler> m_Sampler; // linear clamp sampler for the convolution
 
@@ -114,8 +141,5 @@ namespace Snowstorm
 		// while the graph executes and freed (GetFramesInFlight()+1) AdvanceFrame() calls later, once no
 		// frame in flight can still read them.
 		RetireQueue<Ref<void>> m_BakeRetire;
-
-		// True once the output maps hold a bake (GPU or cache). Later bakes skip the BRDF LUT and the readback.
-		bool m_OutputsBaked = false;
 	};
 }

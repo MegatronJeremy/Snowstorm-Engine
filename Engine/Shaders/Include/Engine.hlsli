@@ -266,8 +266,8 @@ cbuffer FrameCB : register(b0, space0)
 	float _ClusterPad1;
 
 	// Sun cascades (#58). CascadeCount == 0: single sun map. Splits and CascadeViewDepthRow are in the fit
-	// camera's view depth; CascadeBiasScale scales the depth and normal-offset bias per cascade. MUST match
-	// RendererService.cpp field-for-field.
+	// camera's view depth; per cascade, CascadeBiasScale scales the normal offset and CascadeDepthBiasScale the depth
+	// bias. MUST match RendererService.cpp field-for-field.
 	float4x4 CascadeViewProj[4];
 	float4 CascadeAtlasRect[4];
 	float4 CascadeSplits;
@@ -275,8 +275,10 @@ cbuffer FrameCB : register(b0, space0)
 	float4 CascadeViewDepthRow;
 	uint CascadeCount;
 	uint CascadeAtlasIndex;
+	float CascadeFadeStart; // view depth where shadows start fading out towards the last split
 	uint _CascadePad0;
-	uint _CascadePad1;
+	float4 CascadeBlendStart; // view depth where cascade i starts blending into i + 1 (== split: no band)
+	float4 CascadeDepthBiasScale;
 };
 
 // --- SPACE 1: Material Data ---

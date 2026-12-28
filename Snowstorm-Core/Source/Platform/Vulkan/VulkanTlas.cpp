@@ -1,5 +1,7 @@
 #include "VulkanTlas.hpp"
 
+#include "VulkanBindlessManager.hpp"
+
 #include "Snowstorm/Core/Base.hpp"
 #include "Snowstorm/Core/EngineCVars.hpp"
 #include "Snowstorm/Core/Log.hpp"
@@ -18,51 +20,81 @@ namespace Snowstorm
 			return vkGetBufferDeviceAddress(GetVulkanDevice(), &info);
 		}
 
-		// Create/replace a buffer when the needed size exceeds current capacity. Grows only (keeps the
-		// allocation stable across frames when the instance count is steady). hostVisible => persistently
-		// mapped for the instance array; device-local for AS storage/scratch.
-		void EnsureBuffer(VkDeviceSize needed, VkBufferUsageFlags usage, bool hostVisible, VkDeviceSize alignment,
-		                  VkBuffer& buffer, VmaAllocation& allocation, VkDeviceSize& capacity, const char* debugName)
+		VkAccelerationStructureGeometryKHR InstanceGeometry(const VkDeviceAddress instances)
 		{
-			if (needed <= capacity && buffer != VK_NULL_HANDLE)
-			{
-				return;
-			}
-			if (buffer != VK_NULL_HANDLE)
-			{
-				vmaDestroyBuffer(GetAllocator(), buffer, allocation);
-				buffer = VK_NULL_HANDLE;
-				allocation = nullptr;
-			}
-
-			VkBufferCreateInfo bufferInfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-			bufferInfo.size = needed;
-			bufferInfo.usage = usage | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
-
-			VmaAllocationCreateInfo allocInfo{};
-			allocInfo.usage = hostVisible ? VMA_MEMORY_USAGE_AUTO : VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-			if (hostVisible)
-			{
-				allocInfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
-			}
-			if (debugName)
-			{
-				allocInfo.flags |= VMA_ALLOCATION_CREATE_USER_DATA_COPY_STRING_BIT;
-				allocInfo.pUserData = const_cast<char*>(debugName);
-			}
-
-			VkResult result;
-			if (alignment > 0)
-			{
-				result = vmaCreateBufferWithAlignment(GetAllocator(), &bufferInfo, &allocInfo, alignment, &buffer, &allocation, nullptr);
-			}
-			else
-			{
-				result = vmaCreateBuffer(GetAllocator(), &bufferInfo, &allocInfo, &buffer, &allocation, nullptr);
-			}
-			SS_CORE_ASSERT(result == VK_SUCCESS, "Failed to create TLAS buffer");
-			capacity = needed;
+			VkAccelerationStructureGeometryKHR geometry{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
+			geometry.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
+			geometry.flags = VK_GEOMETRY_OPAQUE_BIT_KHR;
+			geometry.geometry.instances.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR;
+			geometry.geometry.instances.arrayOfPointers = VK_FALSE;
+			geometry.geometry.instances.data.deviceAddress = instances;
+			return geometry;
 		}
+
+		VkAccelerationStructureBuildGeometryInfoKHR TlasBuildInfo(const VkAccelerationStructureGeometryKHR& geometry,
+		                                                          const VkBuildAccelerationStructureFlagsKHR flags)
+		{
+			VkAccelerationStructureBuildGeometryInfoKHR buildInfo{
+			    VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
+			buildInfo.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
+			buildInfo.flags = flags;
+			buildInfo.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+			buildInfo.geometryCount = 1;
+			buildInfo.pGeometries = &geometry;
+			return buildInfo;
+		}
+	}
+
+	// Grows only, so the allocation is stable while the instance count is. hostVisible => persistently mapped
+	// for the instance array; device-local for AS storage/scratch.
+	void VulkanTlas::EnsureBuffer(GpuBuffer& buffer, const VkDeviceSize needed, const VkBufferUsageFlags usage,
+	                              const bool hostVisible, const VkDeviceSize alignment, const char* debugName)
+	{
+		if (needed <= buffer.Capacity && buffer.Buffer != VK_NULL_HANDLE)
+		{
+			return;
+		}
+		RetireBuffer(buffer);
+
+		VkBufferCreateInfo bufferInfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+		bufferInfo.size = needed;
+		bufferInfo.usage = usage | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+
+		VmaAllocationCreateInfo allocInfo{};
+		allocInfo.usage = hostVisible ? VMA_MEMORY_USAGE_AUTO : VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+		if (hostVisible)
+		{
+			allocInfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+		}
+		if (debugName)
+		{
+			allocInfo.flags |= VMA_ALLOCATION_CREATE_USER_DATA_COPY_STRING_BIT;
+			allocInfo.pUserData = const_cast<char*>(debugName);
+		}
+
+		VkResult result;
+		if (alignment > 0)
+		{
+			result = vmaCreateBufferWithAlignment(GetAllocator(), &bufferInfo, &allocInfo, alignment, &buffer.Buffer,
+			                                      &buffer.Allocation, nullptr);
+		}
+		else
+		{
+			result = vmaCreateBuffer(GetAllocator(), &bufferInfo, &allocInfo, &buffer.Buffer, &buffer.Allocation, nullptr);
+		}
+		SS_CORE_ASSERT(result == VK_SUCCESS, "Failed to create TLAS buffer");
+		buffer.Capacity = needed;
+	}
+
+	void VulkanTlas::RetireBuffer(GpuBuffer& buffer)
+	{
+		if (buffer.Buffer == VK_NULL_HANDLE)
+		{
+			return;
+		}
+		RetireVulkanObject([allocator = GetAllocator(), handle = buffer.Buffer, allocation = buffer.Allocation]
+		                   { vmaDestroyBuffer(allocator, handle, allocation); });
+		buffer = {};
 	}
 
 	VulkanTlas::VulkanTlas(const std::string& debugName)
@@ -72,43 +104,32 @@ namespace Snowstorm
 
 	VulkanTlas::~VulkanTlas()
 	{
-		RetireVulkanObject(
-		    [device = GetVulkanDevice(), allocator = GetAllocator(), as = m_AccelStruct, asBuffer = m_AsBuffer,
-		     asAllocation = m_AsAllocation, instBuffer = m_InstanceBuffer, instAllocation = m_InstanceAllocation,
-		     scratchBuffer = m_ScratchBuffer, scratchAllocation = m_ScratchAllocation]
-		    {
-			    if (as != VK_NULL_HANDLE)
-			    {
-				    vkDestroyAccelerationStructureKHR(device, as, nullptr);
-			    }
-			    if (asBuffer != VK_NULL_HANDLE)
-			    {
-				    vmaDestroyBuffer(allocator, asBuffer, asAllocation);
-			    }
-			    if (instBuffer != VK_NULL_HANDLE)
-			    {
-				    vmaDestroyBuffer(allocator, instBuffer, instAllocation);
-			    }
-			    if (scratchBuffer != VK_NULL_HANDLE)
-			    {
-				    vmaDestroyBuffer(allocator, scratchBuffer, scratchAllocation);
-			    }
-		    });
+		CancelFrameHeadWork(this);
+		RetireAccelStruct();
+		for (SlotBuffers& slot : m_Slots)
+		{
+			RetireBuffer(slot.Instances);
+			RetireBuffer(slot.Scratch);
+		}
 	}
 
-	void VulkanTlas::Destroy()
+	void VulkanTlas::RetireAccelStruct()
 	{
-		if (m_AccelStruct != VK_NULL_HANDLE)
+		if (m_AccelStruct == VK_NULL_HANDLE)
 		{
-			vkDestroyAccelerationStructureKHR(GetVulkanDevice(), m_AccelStruct, nullptr);
-			m_AccelStruct = VK_NULL_HANDLE;
+			return;
 		}
-		if (m_AsBuffer != VK_NULL_HANDLE)
-		{
-			vmaDestroyBuffer(GetAllocator(), m_AsBuffer, m_AsAllocation);
-			m_AsBuffer = VK_NULL_HANDLE;
-			m_AsAllocation = nullptr;
-		}
+		VulkanBindlessManager::Get().ForgetAccelerationStructure(m_AccelStruct);
+		RetireVulkanObject(
+		    [device = GetVulkanDevice(), allocator = GetAllocator(), as = m_AccelStruct, asBuffer = m_AsBuffer,
+		     asAllocation = m_AsAllocation]
+		    {
+			    vkDestroyAccelerationStructureKHR(device, as, nullptr);
+			    vmaDestroyBuffer(allocator, asBuffer, asAllocation);
+		    });
+		m_AccelStruct = VK_NULL_HANDLE;
+		m_AsBuffer = VK_NULL_HANDLE;
+		m_AsAllocation = nullptr;
 	}
 
 	void VulkanTlas::Build(const std::vector<TLASInstance>& instances)
@@ -117,75 +138,49 @@ namespace Snowstorm
 		const uint32_t count = static_cast<uint32_t>(instances.size());
 		m_InstanceCount = count;
 
-		// The drain cannot become a retire: the bindless TLAS binding (2) is PARTIALLY_BOUND but not
-		// UPDATE_AFTER_BIND (acceleration structures cannot be), so WriteAccelerationStructure after this Build
-		// requires that no pending command buffer uses the set. The instance and scratch buffers are not the
-		// reason: ImmediateSubmit fences, so the GPU is done with them when Build returns.
-		vkDeviceWaitIdle(device);
-		Destroy();
+		// Frames in flight may still trace the previous AS, so it is retired.
+		RetireAccelStruct();
 
-		// 1. Fill the host-visible instance array. Vulkan wants a row-major 3x4 (transform[row][col]); glm is
-		//    column-major, so transpose the upper 3x4 of each world matrix.
-		const VkDeviceSize instancesBytes = std::max<VkDeviceSize>(1, count) * sizeof(VkAccelerationStructureInstanceKHR);
-		EnsureBuffer(instancesBytes, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, true, 0,
-		             m_InstanceBuffer, m_InstanceAllocation, m_InstanceCapacity, "TLAS_Instances");
-
-		if (count > 0)
+		// Vulkan wants a row-major 3x4 (transform[row][col]); glm is column-major, so transpose the upper 3x4 of
+		// each world matrix.
+		m_Instances.clear();
+		m_Instances.reserve(count);
+		for (uint32_t i = 0; i < count; ++i)
 		{
-			VmaAllocationInfo allocInfo{};
-			vmaGetAllocationInfo(GetAllocator(), m_InstanceAllocation, &allocInfo);
-			auto* dst = static_cast<VkAccelerationStructureInstanceKHR*>(allocInfo.pMappedData);
-			for (uint32_t i = 0; i < count; ++i)
+			const glm::mat4 t = glm::transpose(instances[i].Transform);
+			VkAccelerationStructureInstanceKHR inst{};
+			std::memcpy(&inst.transform, &t, sizeof(VkTransformMatrixKHR)); // first 3 rows = 12 floats
+			inst.instanceCustomIndex = i;
+			inst.mask = 0xFF;
+			inst.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
+			// Masked (glTF MASK) instances must be non-opaque so RayQuery surfaces their triangles as
+			// candidates for the any-hit alpha test; this instance bit overrides the geometry's OPAQUE bit
+			// below. Without it cutout foliage renders solid in every RT pass (#151).
+			if (instances[i].ForceNonOpaque)
 			{
-				const glm::mat4 t = glm::transpose(instances[i].Transform);
-				VkAccelerationStructureInstanceKHR inst{};
-				std::memcpy(&inst.transform, &t, sizeof(VkTransformMatrixKHR)); // first 3 rows = 12 floats
-				inst.instanceCustomIndex = i;
-				inst.mask = 0xFF;
-				inst.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
-				// Masked (glTF MASK) instances must be non-opaque so RayQuery surfaces their triangles as
-				// candidates for the any-hit alpha test; this instance bit overrides the geometry's OPAQUE bit
-				// below. Without it cutout foliage renders solid in every RT pass (#151).
-				if (instances[i].ForceNonOpaque)
-				{
-					inst.flags |= VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR;
-				}
-				inst.accelerationStructureReference = instances[i].BlasAddress;
-				dst[i] = inst;
+				inst.flags |= VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR;
 			}
-			vmaFlushAllocation(GetAllocator(), m_InstanceAllocation, 0, count * sizeof(VkAccelerationStructureInstanceKHR));
+			inst.accelerationStructureReference = instances[i].BlasAddress;
+			m_Instances.push_back(inst);
 		}
 
-		// 2. Geometry = the instance array by device address.
-		VkAccelerationStructureGeometryKHR geometry{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
-		geometry.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
-		geometry.flags = VK_GEOMETRY_OPAQUE_BIT_KHR;
-		geometry.geometry.instances.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR;
-		geometry.geometry.instances.arrayOfPointers = VK_FALSE;
-		geometry.geometry.instances.data.deviceAddress = RawBufferAddress(m_InstanceBuffer);
-
-		VkAccelerationStructureBuildGeometryInfoKHR buildInfo{
-		    VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
-		buildInfo.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
+		// Sizes, then AS storage + AS handle. The instance address does not affect the sizes.
 		AsBuildOptions asOptions;
 		asOptions.preference = CVars::AsPreferFastBuild.Get() ? AsBuildPreference::FastBuild : AsBuildPreference::FastTrace;
-		buildInfo.flags = static_cast<VkBuildAccelerationStructureFlagsKHR>(AsBuildFlagBits(asOptions));
-		buildInfo.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
-		buildInfo.geometryCount = 1;
-		buildInfo.pGeometries = &geometry;
-
-		// 3. Sizes, then AS storage + AS handle.
+		m_BuildFlags = static_cast<VkBuildAccelerationStructureFlagsKHR>(AsBuildFlagBits(asOptions));
+		const VkAccelerationStructureGeometryKHR geometry = InstanceGeometry(0);
+		const VkAccelerationStructureBuildGeometryInfoKHR buildInfo = TlasBuildInfo(geometry, m_BuildFlags);
 		VkAccelerationStructureBuildSizesInfoKHR sizeInfo{
 		    VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR};
 		vkGetAccelerationStructureBuildSizesKHR(device, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
 		                                        &buildInfo, &count, &sizeInfo);
+		m_ScratchSize = sizeInfo.buildScratchSize;
 
-		// AS storage is freed+recreated every Build (Destroy() nulls m_AsBuffer above), so a throwaway
-		// zero capacity forces a fresh allocation each call.
-		VkDeviceSize asCapacity = 0;
-		EnsureBuffer(sizeInfo.accelerationStructureSize, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR,
-		             false, 0, m_AsBuffer, m_AsAllocation, asCapacity,
-		             m_DebugName.empty() ? "TLAS" : m_DebugName.c_str());
+		GpuBuffer storage;
+		EnsureBuffer(storage, sizeInfo.accelerationStructureSize, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR,
+		             false, 0, m_DebugName.empty() ? "TLAS" : m_DebugName.c_str());
+		m_AsBuffer = storage.Buffer;
+		m_AsAllocation = storage.Allocation;
 
 		VkAccelerationStructureCreateInfoKHR createInfo{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR};
 		createInfo.buffer = m_AsBuffer;
@@ -194,31 +189,60 @@ namespace Snowstorm
 		SS_CORE_VERIFY(vkCreateAccelerationStructureKHR(device, &createInfo, nullptr, &m_AccelStruct) == VK_SUCCESS,
 		               "Failed to create TLAS");
 
-		// 4. Scratch, aligned to the device requirement.
-		VkPhysicalDeviceAccelerationStructurePropertiesKHR asProps{
-		    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR};
-		VkPhysicalDeviceProperties2 props2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
-		props2.pNext = &asProps;
-		vkGetPhysicalDeviceProperties2(GetVulkanPhysicalDevice(), &props2);
-
-		EnsureBuffer(sizeInfo.buildScratchSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, false,
-		             asProps.minAccelerationStructureScratchOffsetAlignment, m_ScratchBuffer, m_ScratchAllocation,
-		             m_ScratchCapacity, "TLAS_Scratch");
-
-		buildInfo.dstAccelerationStructure = m_AccelStruct;
-		buildInfo.scratchData.deviceAddress = RawBufferAddress(m_ScratchBuffer);
-
-		VkAccelerationStructureBuildRangeInfoKHR rangeInfo{};
-		rangeInfo.primitiveCount = count;
-		const VkAccelerationStructureBuildRangeInfoKHR* pRange = &rangeInfo;
-
-		ImmediateSubmit([&](const VkCommandBuffer cmd)
-		                { vkCmdBuildAccelerationStructuresKHR(cmd, 1, &buildInfo, &pRange); });
+		if (m_ScratchAlignment == 0)
+		{
+			VkPhysicalDeviceAccelerationStructurePropertiesKHR asProps{
+			    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR};
+			VkPhysicalDeviceProperties2 props2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+			props2.pNext = &asProps;
+			vkGetPhysicalDeviceProperties2(GetVulkanPhysicalDevice(), &props2);
+			m_ScratchAlignment = asProps.minAccelerationStructureScratchOffsetAlignment;
+		}
 
 		if (!m_DebugName.empty())
 		{
 			SetVulkanObjectName(device, reinterpret_cast<uint64_t>(m_AccelStruct),
 			                    VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR, m_DebugName.c_str());
 		}
+
+		QueueFrameHeadWork(this, [this](const VkCommandBuffer cmd, const uint32_t frameSlot)
+		                   { RecordBuild(cmd, frameSlot); });
+	}
+
+	void VulkanTlas::RecordBuild(const VkCommandBuffer cmd, const uint32_t frameSlot)
+	{
+		if (frameSlot >= m_Slots.size())
+		{
+			m_Slots.resize(frameSlot + 1);
+		}
+		SlotBuffers& slot = m_Slots[frameSlot];
+
+		// The slot's fence has been waited on, so its previous build no longer reads or writes these.
+		const uint32_t count = static_cast<uint32_t>(m_Instances.size());
+		const VkDeviceSize instancesBytes = std::max<VkDeviceSize>(1, count) * sizeof(VkAccelerationStructureInstanceKHR);
+		EnsureBuffer(slot.Instances, instancesBytes, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR,
+		             true, 0, "TLAS_Instances");
+		EnsureBuffer(slot.Scratch, m_ScratchSize, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, false, m_ScratchAlignment,
+		             "TLAS_Scratch");
+
+		// Host writes made before the submit are visible to it without a barrier.
+		if (count > 0)
+		{
+			VmaAllocationInfo allocInfo{};
+			vmaGetAllocationInfo(GetAllocator(), slot.Instances.Allocation, &allocInfo);
+			const VkDeviceSize bytes = count * sizeof(VkAccelerationStructureInstanceKHR);
+			std::memcpy(allocInfo.pMappedData, m_Instances.data(), bytes);
+			vmaFlushAllocation(GetAllocator(), slot.Instances.Allocation, 0, bytes);
+		}
+
+		const VkAccelerationStructureGeometryKHR geometry = InstanceGeometry(RawBufferAddress(slot.Instances.Buffer));
+		VkAccelerationStructureBuildGeometryInfoKHR buildInfo = TlasBuildInfo(geometry, m_BuildFlags);
+		buildInfo.dstAccelerationStructure = m_AccelStruct;
+		buildInfo.scratchData.deviceAddress = RawBufferAddress(slot.Scratch.Buffer);
+
+		VkAccelerationStructureBuildRangeInfoKHR rangeInfo{};
+		rangeInfo.primitiveCount = count;
+		const VkAccelerationStructureBuildRangeInfoKHR* pRange = &rangeInfo;
+		vkCmdBuildAccelerationStructuresKHR(cmd, 1, &buildInfo, &pRange);
 	}
 }

@@ -15,13 +15,15 @@ becomes a failure instead of blocking), checks the exit code, and scans the log 
 ```
 py Scripts/smoke-test.py                 # 120 frames, 180s timeout/app (Editor 480s: it pays the cold cook), Debug build
 py Scripts/smoke-test.py --frames 300    # longer soak
-py Scripts/smoke-test.py --only Editor   # single target (Editor | Runtime | Pong | Reflections | AlphaBlend | Sprites)
+py Scripts/smoke-test.py --only Editor   # single target (Editor | Runtime | Pong | Reflections | AlphaBlend | Sprites | SpriteAtlas | SpritesLit | Emitters)
 py Scripts/smoke-test.py --only Runtime --project Projects/Pong/Pong.ssproj   # boot a non-Sandbox project the way Play Standalone does
 py Scripts/smoke-test.py --warnings-fail # treat [warning] lines as failures too
 py Scripts/smoke-test.py --from-exe-dir  # working directory = the exe's folder, as a double-click launches it
 py Scripts/smoke-test.py --staged        # run the PACKAGE in build/stage/<config>, not the build tree
 py Scripts/smoke-test.py --strict        # enable deeper Vulkan validation (see below)
 ```
+
+`--staged` also fails an app whose exit log shows any shader stage compiled by dxc, since the stage cooks its shaders (Render README). That part has not run on a GPU.
 
 `--exe <path> [--cwd <dir>]` smoke-tests one executable built outside this repository (a game consuming the engine as a submodule, such as Snowstorm-Doom): same environment, settle rule, timeout, `--frames`, `--strict`, `--headless`, `--scene`/`--project` and log scan as a built-in target, named after the exe's stem. A relative `--exe` and `--cwd` resolve against the directory the script is run from, which is also the default working directory, since a game resolves its own `Projects/...` against its root. Validation layers still come from this repository's vcpkg tree (`--triplet`). It excludes `--only` and `--staged`. `Scripts/test_smoke_test_exe.py` covers the resolution and flag rules GPU-free. A real run of an external game is unverified.
 
@@ -44,6 +46,7 @@ code, the frame loop, anything touching Vulkan), and not for docs/comment/build-
 Build first (`cmake --build build --config Debug`), then smoke-test. It needs a **real GPU/display**
 (Vulkan), so it is a **local** gate that cannot run on hosted CI. The GitHub `build` workflow
 compiles and runs the GPU-free unit tests (`ctest --test-dir build -C Debug --output-on-failure`),
+which time out after 600 s so a hang fails with its output instead of running into the job limit,
 nothing that needs a device. The harness sets `VK_ADD_LAYER_PATH` itself so validation layers load.
 
 The harness also sets `SS_VALIDATION_NONFATAL=1`: by default the Vulkan validation messenger
@@ -54,13 +57,15 @@ Set it yourself when debugging validation interactively. GPU resources are also 
 `SetVulkanObjectName` (`VK_EXT_debug_utils`), so validation/RenderDoc report e.g. `Swapchain[0]`
 instead of a raw `VkImage 0x...` handle.
 
-`Reflections` and `AlphaBlend` are the Runtime booted on the testbed scenes of the same names (`AlphaBlend` with `SS_RENDER_TRANSPARENT=1`), so a scene or flag that stops loading fails the gate (#282). A target whose scene file is missing fails before anything launches. `--scene` overrides every target's scene. Neither has run on a GPU yet.
+`Reflections` and `AlphaBlend` are the Runtime booted on the testbed scenes of the same names (`AlphaBlend` with `SS_RENDER_TRANSPARENT=1`), so a scene or flag that stops loading fails the gate (#282). `Emitters` boots `Emitters.world` with the path tracer and emissive NEE on, and only exercises them on a ray-tracing GPU. A target whose scene file is missing fails before anything launches. `--scene` overrides every target's scene. None has run on a GPU yet.
 
 **Headless mode (`SS_HEADLESS=1`, or `--headless` on `smoke-test.py` and `perf-bench.py`) needs no unlocked desktop.** The `headless` CVar creates the GLFW window hidden (ImGui's GLFW backend and input still get a window handle), creates no `VkSurfaceKHR` or swapchain, and makes `VulkanContext` own four offscreen BGRA8 images in the swapchain's place. `BeginFrame` signals the image-available semaphore with an empty submit instead of acquiring, and the end of the frame consumes the render-finished semaphore with an empty wait-only submit instead of presenting. Device and queues, the frame graph, asset streaming and the settle check run as before. Both scripts print `Mode:` as `HEADLESS` or `windowed`. Headless perf numbers skip present, so capture committed perf baselines windowed.
 
 **A hung GPU must not take the machine with it.** The harness kills the process tree when the app prints nothing for `--stall-timeout` seconds (default 60. 0 = off) as well as at the wall-clock `--timeout`, and `VK_ERROR_DEVICE_LOST` / "device lost" anywhere in the log fails the run. On AMD a hung submission can end in a Windows bugcheck (0x133) instead of a device reset, so the earliest sign has to stop the run. `Scripts/test_smoke_test_watchdog.py` covers the watchdog and the marker GPU-free.
 
-**Cached SPIR-V is validated before use.** `Engine/cache/shaders/<stem>_<key>.spv` has a sidecar `.spv.key` (key, size, content hash). `ValidateCachedSpirv` (`Render/SpirvBlobValidation.hpp`, `SpirvBlobValidationTests`) rejects a blob with a bad magic, a version outside 1.0-1.5, a size or hash that differs from its stamp, a stamp for another key, or no stamp. `VulkanShader` then deletes it and recompiles with dxc. A cache from before the sidecar existed is recompiled once, so a build shipping a warm cache without dxc must ship the sidecars too. A rejected blob is deleted even when dxc is missing, so that call then fails. Deletion happens only under the per-path compile lock. The unlocked pre-check never removes. The compiler publishes the stamp before renaming the blob into place, so a blob is never visible without its stamp. Unverified on a GPU.
+**A failed exit prints where to look.** A non-zero exit code prints the last 15 lines of output, and a Windows exception status (such as 3221225477, an access violation) adds the faulting module and offset from the Application event log, since such a crash may log nothing. The event log read has not run on Windows yet.
+
+**Cached SPIR-V is validated before use.** `Engine/cache/shaders/<stem>_<key>.spv` has a sidecar `.spv.key` (key, size, content hash). `ValidateCachedSpirv` (`Render/SpirvBlobValidation.hpp`, `SpirvBlobValidationTests`) rejects a blob with a bad magic, a version outside 1.0-1.5, a size or hash that differs from its stamp, a stamp for another key, or no stamp. The cache (`Render/ShaderCache`) then deletes it and recompiles with dxc. A cache from before the sidecar existed is recompiled once, so a build shipping a warm cache without dxc must ship the sidecars too. A rejected blob is deleted even when dxc is missing, so that call then fails. Deletion happens only under the per-path compile lock. The unlocked pre-check never removes. The compiler publishes the stamp before renaming the blob into place, so a blob is never visible without its stamp. Unverified on a GPU.
 
 **A run passes only once assets settle.** After the frame budget the app keeps running until
 `AssetManagerSingleton::PendingLoadCount() == 0` and no bindless slot is still the placeholder
@@ -73,7 +78,9 @@ cook path, and needs a generous `--timeout`.
 neither notices a broken exact-string expectation: `PerfBenchTests` asserts the JSON the benchmark
 writes, character for character. Run `ctest --test-dir build -C Debug --output-on-failure` (or the
 `Snowstorm-Tests` target) before pushing any change to a serialization or report format, since CI
-runs it and a green smoke run says nothing about it.
+runs it and a green smoke run says nothing about it. The suite is one CTest entry, so each test case prints
+`[test] <name>` to stderr as it starts. CTest kills the suite after 600 s and then prints those lines, the last
+of which names the hung test. Cancelling `ctest` from outside before that loses them.
 
 ## Scene capture gate (does it LOOK right)
 
@@ -82,6 +89,25 @@ Smoke proves a scene boots and settles. It cannot see a frame that is all magent
 **A PR that changes rendering attaches before and after captures from the Z2** (the PNGs above, same scene, same adapter), and a showcase page shows a real capture of its scene, not a debug buffer.
 
 **The Runtime resolves `startup.project` and `startup.scene` against the working directory first, then the engine root** (`ResolveStartupPath`), so a double-click works. A project, registry or scene it cannot load logs `[error]`, shows a message box (headless runs only log) and exits. It never renders an engine default sky over an empty world.
+
+## Pixel-perfect 2D pan (run after a change to the 2D camera or its upscale)
+
+`Scripts/pixel-pan-check.py` is the shimmer check of #340. `PixelPan.world` (16 pixels per unit, 320x180
+reference, one-texel art) is flown along `camera-paths/pixel-pan.json` under `camera.path`: a quarter texel per
+frame in x and an eighth in y on the fixed 60 Hz step, never sampling a half texel. It captures consecutive
+frames and requires every reference texel to be one flat block of screen pixels, and each frame to be the
+previous one translated by exactly the whole texels the snapped camera moved. A camera step that leaves the
+image unchanged (a blank capture) fails, and so does a capture that lacks any of the requested frames.
+
+```
+py Scripts/pixel-pan-check.py                             # Release Runtime, 1280x720, route frames 60..123
+py Scripts/pixel-pan-check.py --width 1366 --height 768   # letterboxed
+py Scripts/pixel-pan-check.py --check-only <dir>          # re-check a capture, no GPU
+```
+
+The script prints the Runtime command it runs, which can be launched on its own from the repo root. Frames,
+the pose manifest and two PNGs land in `Scripts/.pixel-pan/`. No golden image is involved, so it works on any
+adapter.
 
 ## GPU perf benchmark (run before/after any render-path change)
 
@@ -363,7 +389,7 @@ trap: a `--update-baseline` from there deletes the entries for shaders no editor
 and dynamic permutations live in `Scripts/shader-permutations.txt`: add a line there when a call site
 starts passing a new define. The flags need no sync, since the runtime and the cook share
 `BuildDxcCommandLine`. `py Scripts/cook-shaders.py --dry-run` prints the planned command lines
-without dxc. The runtime cache key (`ComputeShaderKey`, flags tag `v5_...`) length-prefixes and chains its fields, so define order matters and a repeated define cannot cancel. The dxc version is not in it yet, so clear `Engine/cache/shaders` after upgrading `Tools/dxc`. `cook-shaders.py` also replaced the stale `check_shaders.py` (which still
+without dxc. The runtime cache key (`ComputeShaderKey`, flags tag `v5_...`) length-prefixes and chains its fields, so define order matters and a repeated define cannot cancel. The dxc version is not in it yet, so clear `Engine/cache/shaders` after upgrading `Tools/dxc`. `--store` cooks what the runtime loads instead (see the render README): `Engine/cooked/shaders`, every capability combination, plus a manifest that records the dxc that made it. `cook-shaders.py` also replaced the stale `check_shaders.py` (which still
 expected the old `#type` split and silently compiled nothing).
 
 **This gate runs in CI** (`.github/workflows/shaders.yml`): unlike smoke-test and perf-bench, RGA is
@@ -509,7 +535,8 @@ A/B: the engine's headless quality-capture (`quality.capture.frames`) dumps the 
   the new build writes it. `Scripts/test_quality_bench_hdr.py` covers the metric plumbing on synthetic
   arrays. The engine writes `_hdr.npy` (next bullet) but it has not run on a GPU, so no
   HDR-FLIP number exists and the ordering against LDR-FLIP is unmeasured.
-- **HDR-FLIP run-to-run spread (#157).** `py Scripts/hdr-flip-noise.py --ref <ref base> --runs <repeat bases...>` scores N repeat captures of one technique against one reference and prints the mean, stdev and range of `flipHdr`. That spread is the floor for any HDR-FLIP gate threshold. The script picks none and writes no baseline. `Scripts/test_hdr_flip_noise.py` covers it on synthetic arrays. No GPU capture has been measured with it.
+- **HDR-FLIP run-to-run spread (#157).** `py Scripts/hdr-flip-noise.py --ref <ref base> --runs <repeat bases...>` scores N repeat captures of one technique against one reference and prints the mean, stdev and range of `flipHdr`. That spread is the floor for any HDR-FLIP gate threshold. The script picks none and writes no baseline. `Scripts/test_hdr_flip_noise.py` covers it on synthetic arrays. No GPU capture has been measured with it. `--json <path>` writes the spread for the gate. A non-finite score, or non-finite values in the reference or a repeat, exits 2 and leaves no file at `<path>`.
+- **HDR-FLIP gate (#157, opt-in).** `py Scripts/hdr-flip-gate.py --baseline <dir> --current <dir> --spread <spread.json>` compares `flipHdr` between two directories of quality-bench-format JSONs and fails (exit 1) when current exceeds baseline by more than max(3*stdev, range, `--floor`) of the measured spread. No spread or `--tolerance` means exit 2, never a pass. So does a tolerance or spread value that is not a finite number >= 0 (`hdr-flip-noise.py` writes no spread for a non-finite score or non-finite values). The gate cannot see non-finite values in the baseline or current captures, since the quality-bench JSON does not store their count. A record without a baseline `flipHdr` is not compared and is listed by name. An incomplete set (a baselined score with no finite current one, or an unreadable record) exits 2 and names each entry, unless another entry regressed, which exits 1. `quality-bench.py` still never reads `flipHdr`, so wiring this into its gate stays an owner edit. `Scripts/test_hdr_flip_gate.py` covers it on synthetic JSON. No GPU number exists, so there is no committed threshold.
 - **HDR-FLIP under motion (#157).** `quality-motion.py` reports `flipHdr` per probe frame and as a mean (`HDR-FLIP ... (not gated)`), pairing each moving frame's `_f<N>_hdr.npy` with the HDR twin of its frozen-frame reference (`motion-f<N>__<key>_hdr.npy` in `Scripts/.quality-ref-cache`, written when the reference is captured). A reference cached before HDR capture has no twin and reads n/a until `--fresh-ref`. `flipHdr` is stored in the motion baseline JSON but never compared. `Scripts/test_quality_motion_hdr.py` covers the plumbing with stubbed metrics. No HDR number from a GPU run exists.
 - **HDR capture (#157).** With capture on, the engine also writes `<path>_hdr.npy` beside `_ldr.npy` (motion frames: `_f<N>_hdr.npy`): `v.SceneColor` as the tonemap chain receives it, linear pre-exposure radiance, HxWx4, top-down, `<f2` for the RGBA16F real-time path and `<f4` for the RGBA32F path tracer. `render.exposure` is logged with it, not applied. It is a 1:1 copy into a texture the capture effect owns (`TransferSrc` on no hot target, no cost when capture is off) read back in the same pass as the LDR present, so the pair is one frame. It excludes everything after `SceneColor`: FXAA and CAS (TAA and the upscaler are included), so it cannot replace the LDR numbers. Not run on a GPU as of its PR. The pure format rules are `QualityCaptureFormat.hpp`, tested in `QualityCaptureFormatTests`.
 - **`render.pathtrace.sampler` (#156) changes only the PT's low-sample error.** 0 (default) is PCG white noise seeded with the frame counter. 1 is Owen-scrambled 2D Sobol padded per decision (`Include/PtSampler.hlsli`, mirrored in `Render/QmcSampler.hpp` and tested by `QmcSamplerTests`), seeded per pixel only, so a Reset replays the same sequence. Fixed pair ids per decision keep an early-terminated path from shifting later dimensions. Every decision draws from it (pixel jitter, sun/point/spot/env NEE, lobe choice, BSDF, Russian roulette). `QmcSamplerTests` also fail when an integer constant in the shader copy is missing from the C++ mirror. The estimator and pdfs are unchanged, so the converged reference (and every committed quality baseline) is unaffected while the default stays 0. Switching it restarts accumulation. Not yet run on a GPU, and the fixed-spp error ratio against PCG (the stop rule in the design) is unmeasured. `py Scripts/pt-convergence.py` produces it: per viewpoint, PT captures at N accumulated spp (1/4/16/64, `render.pathtrace.spp=1`, exact window of N frames) for each sampler, scored (FLIP, MSE) against the cached converged sampler-0 reference of `quality-bench.py`, with the PCG/Sobol ratio, the MSE log-log slope, a converged-equality read (mean-luma difference at the reference length, heuristic 0.5% tolerance) and the stop rule (FLIP ratio >= 1.5 at 4 and 16 spp). It gates nothing and writes no baseline. `Scripts/test_pt_convergence.py` covers the pure parts. The script has not run on a GPU.
@@ -552,6 +579,26 @@ Every run sets `SS_CONFIG_IGNORE=1`, so a capture is code defaults plus the tech
 never this machine's persisted `SnowstormConfig.cfg`. Note that only `all-rt` and the
 three shadow entries override `render.shadows.mode`: every other technique renders with the default
 shadow map, so shadowing is a constant across them rather than something they measure.
+
+### Emissive NEE convergence (`Emitters.world`)
+
+`render.pathtrace.emissivenee` (#154) changes only the path tracer's noise, so NEE on and off must converge to the same image. `Projects/Sandbox/assets/scenes/Emitters.world` is the scene for that check: a room open towards the camera, with a black sky and no analytic lights, lit only by a ceiling panel, a thin cool wall strip and a small warm cube (different sizes, powers and orientations, one of them a 12-triangle mesh), with a glossy floor and a metal block so both MIS strategies carry weight. Every surface is flat-shaded, so it does not exercise smooth normals.
+
+Build Release, then run both commands from the repo root:
+
+```
+build\Snowstorm-Runtime\Release\Snowstorm-Runtime.exe --config.ignore --startup.scene=Projects/Sandbox/assets/scenes/Emitters.world --render.resolution.width=1920 --render.resolution.height=1080 --render.pathtrace --render.pathtrace.spp=4 --render.pathtrace.bounces=32 --render.pathtrace.clamp=0 --render.pathtrace.weightclamp=0 --quality.capture.frames=2048 --quality.capture.exact --quality.capture.maxframes=8000 --render.pathtrace.emissivenee=0 --quality.capture.path=emitters-nee-off
+build\Snowstorm-Runtime\Release\Snowstorm-Runtime.exe --config.ignore --startup.scene=Projects/Sandbox/assets/scenes/Emitters.world --render.resolution.width=1920 --render.resolution.height=1080 --render.pathtrace --render.pathtrace.spp=4 --render.pathtrace.bounces=32 --render.pathtrace.clamp=0 --render.pathtrace.weightclamp=0 --quality.capture.frames=2048 --quality.capture.exact --quality.capture.maxframes=8000 --render.pathtrace.emissivenee=1 --quality.capture.path=emitters-nee-on
+```
+
+Compare the linear captures (`_hdr.npy`), not the tonemapped ones:
+
+```
+py -c "import numpy as n; a,b=[n.load(f'emitters-nee-{m}_hdr.npy')[...,:3].astype('f8') for m in ('off','on')]; print('mean on/off', b.mean((0,1))/a.mean((0,1))); k=lambda x: x[:x.shape[0]//32*32,:x.shape[1]//32*32].reshape(x.shape[0]//32,32,x.shape[1]//32,32,3).mean((1,3)); print('32px block error median, p99', n.percentile(abs(k(b)-k(a))/(k(a)+1e-3),[50,99]))"
+```
+
+- **Bounces must stay at 32.** At a cap of N, the NEE arm adds light over one more segment at the last bounce (MIS-weighted) than the BSDF-only arm can reach, so a low cap reads as bias. The clamps are 0 because they cut the two arms' samples differently.
+- **Bias does not shrink with samples, noise does.** Pass: the mean ratio is near 1 (1% is a heuristic, not a measured floor) and both block error numbers fall when `--quality.capture.frames` is raised to 8192 (with `--quality.capture.maxframes=20000`). The BSDF-only arm is the noisy one. A p99 that stays flat is a local bias, which the median alone hides when it covers less than half the frame.
 
 ## Image-quality gate UNDER MOTION (run after any change to TAA, a denoiser, or reprojection)
 

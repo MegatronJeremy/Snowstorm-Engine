@@ -20,7 +20,7 @@ namespace Snowstorm
 		[[nodiscard]] uint64_t GetLayoutGeneration() const override { return m_LayoutGeneration; }
 
 		// Live MSAA: rebuild in place at a new rasterization sample count (updates m_Desc.SampleCount, swaps the
-		// VkPipeline). No-op if unchanged. Caller ensures GPU idle (ViewportResizeSystem drains before it).
+		// VkPipeline). No-op if unchanged. The old VkPipeline is retired, so frames may be in flight.
 		void SetSampleCount(uint32_t samples) override;
 
 		// Pipeline interface

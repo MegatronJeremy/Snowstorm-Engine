@@ -47,6 +47,7 @@
 #include "Singletons/EditorCommandsSingleton.hpp"
 #include "Singletons/EditorHistorySingleton.hpp"
 #include "Singletons/EditorSelectionSingleton.hpp"
+#include "Singletons/PlaySession.hpp"
 #include "Snowstorm/World/EditorHooksSingleton.hpp"
 #include "Snowstorm/Components/ViewportInteractionComponent.hpp"
 #include "Snowstorm/Core/KeyCodes.hpp"
@@ -415,6 +416,7 @@ namespace Snowstorm
 		// CloseProject already drained the GPU and dropped the old World (if there was one), so build
 		// the new project's World fresh and wire it up the same way OnAttach does.
 		m_ActiveWorld = CreateRef<World>();
+		m_GameView = {}; // its entity belongs to the replaced world
 		InitializeActiveWorld();
 
 		// Deferred, same as a normal "Open Scene". If the project has no start scene yet (e.g. a
@@ -469,6 +471,9 @@ namespace Snowstorm
 			return;
 		}
 
+		// The play snapshot outlives the World, so it would be restored into the next project's.
+		EndPlayForSceneSwitch();
+
 		for (const Scope<IEditorExtension>& extension : m_Extensions)
 		{
 			extension->OnProjectClosed();
@@ -487,8 +492,8 @@ namespace Snowstorm
 		// completed-but-not-finalized CPU blobs are dropped with the singleton; they hold no GPU state.)
 		Application::Get().GetServiceManager().GetService<JobSystem>().WaitAll();
 
-		// Drain the GPU before dropping the old World's resources (the same safe point
-		// TryLoadWorldFromFile uses for a scene switch, just for the whole World this time).
+		// Object lifetime does not depend on this: every GPU destructor retires through the deletion queues. It
+		// is a safety net at a load boundary, paid once per project switch (Render/README.md, "Device drains").
 		Renderer::WaitIdle();
 
 		// Every external Ref<World> must be dropped before this, or the World (and its GPU resources)
@@ -499,6 +504,19 @@ namespace Snowstorm
 
 		m_ActiveWorld = nullptr;
 		Project::SetActive(nullptr);
+	}
+
+	void EditorLayer::EndPlayForSceneSwitch()
+	{
+		if (!m_ActiveWorld)
+		{
+			return;
+		}
+
+		// Hands the viewport back to the editor camera before the load places it.
+		m_GameView.Update(m_ActiveWorld->GetRegistry(), m_RenderTargetEntity.Handle(), false);
+		AbandonPlay(m_ActiveWorld->GetSingleton<SimulationStateSingleton>(),
+		            m_ActiveWorld->GetSingleton<InputStateSingleton>(), m_WasPlaying, m_PlaySnapshot);
 	}
 
 	bool EditorLayer::TryLoadWorldFromFile(const std::string& scenePath)
@@ -522,6 +540,7 @@ namespace Snowstorm
 		// the sky through the transition instead of going black. ClearSceneEntities fires the OnSceneCleared
 		// hook, which resets editor selection AND drops undo history (its commands reference UUIDs in the
 		// world we're about to replace); see EditorLayer::RegisterEditorSystems.
+		EndPlayForSceneSwitch();
 		m_ActiveWorld->ClearSceneEntities();
 
 		// The old scene's components are gone: drop the meshes and shaders only it
@@ -531,6 +550,8 @@ namespace Snowstorm
 		if (!SceneSerializer::Deserialize(*m_ActiveWorld, scenePath))
 		{
 			SS_CORE_WARN("Failed to deserialize scene '{}'.", scenePath);
+			// The old scene is already gone, so keeping its path would let Save overwrite it with nothing.
+			m_ActiveScenePath.clear();
 			return false;
 		}
 
@@ -1414,6 +1435,7 @@ namespace Snowstorm
 		if (m_HasPendingNewScene && m_FramesPresented > 1)
 		{
 			m_HasPendingNewScene = false;
+			EndPlayForSceneSwitch();
 			m_ActiveWorld->ClearSceneEntities(); // OnSceneCleared hook resets selection + drops undo history
 			MatchSceneViewRenderPath();
 			m_ActiveScenePath.clear();
@@ -1439,6 +1461,11 @@ namespace Snowstorm
 			if (playing && !m_WasPlaying)
 			{
 				m_PlaySnapshot = SceneSerializer::SerializeToString(*m_ActiveWorld);
+				// After the snapshot, so Stop's restore removes it.
+				if (m_ActiveWorld->GetSingleton<SimulationStateSingleton>().IsPossessing())
+				{
+					SpawnPlayCameraIfNone(*m_ActiveWorld, FindEditorCamera().Handle());
+				}
 			}
 			else if (!playing && m_WasPlaying)
 			{
@@ -1451,6 +1478,12 @@ namespace Snowstorm
 				m_PlaySnapshot.clear();
 			}
 			m_WasPlaying = playing;
+
+			// After the snapshot, so a lent camera is never in it, and after the restore, which destroys it.
+			const auto& sim = m_ActiveWorld->GetSingleton<SimulationStateSingleton>();
+			const auto& input = m_ActiveWorld->GetSingleton<InputStateSingleton>();
+			m_GameView.Update(m_ActiveWorld->GetRegistry(), m_RenderTargetEntity.Handle(),
+			                  sim.IsPossessing() && input.GameCaptured);
 		}
 
 		// Publish the current scene file + unsaved-changes flag to the status bar. Done here (once per

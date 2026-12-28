@@ -371,6 +371,16 @@
       "Type": "Material"
     },
     {
+      "Handle": "11409551862734950002",
+      "Path": "/Game/materials/EmitterCool.ssmat",
+      "Type": "Material"
+    },
+    {
+      "Handle": "11409551862734950001",
+      "Path": "/Game/materials/EmitterWarm.ssmat",
+      "Type": "Material"
+    },
+    {
       "Handle": "13869174114393927166",
       "Path": "/Game/materials/Mandelbrot.ssmat",
       "Type": "Material"
@@ -778,6 +788,21 @@
     {
       "Handle": "12465655103903380530",
       "Path": "/Game/textures/Checkerboard.png",
+      "Type": "Texture"
+    },
+    {
+      "Handle": "3450000000000000101",
+      "Path": "/Game/textures/LavaRock.png",
+      "Type": "Texture"
+    },
+    {
+      "Handle": "3450000000000000102",
+      "Path": "/Game/textures/LavaRock_Glow.png",
+      "Type": "Texture"
+    },
+    {
+      "Handle": "9137420660815534021",
+      "Path": "/Game/textures/PixelArt64.png",
       "Type": "Texture"
     }
   ]
