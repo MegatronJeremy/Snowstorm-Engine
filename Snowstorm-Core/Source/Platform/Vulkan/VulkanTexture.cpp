@@ -5,6 +5,7 @@
 #include "VulkanSampler.hpp"
 #include "Snowstorm/Core/EngineCVars.hpp"
 #include "Snowstorm/Core/Log.hpp"
+#include "Snowstorm/Render/ImageAllocation.hpp"
 #include "Snowstorm/Render/Renderer.hpp"
 #include "Snowstorm/Render/TextureUploadPlan.hpp"
 
@@ -80,17 +81,16 @@ namespace Snowstorm
 		VmaAllocationCreateInfo allocCI{};
 		allocCI.usage = VMA_MEMORY_USAGE_AUTO;
 
-		// Force a dedicated VkDeviceMemory block only for render-target-class images (color/depth attachments
-		// and storage/UAV images): they're large, long-lived, and drivers give dedicated allocations a
-		// fast-clear / compression edge. Plain sampled textures (the bulk — every material map, the 1x1
-		// defaults) are left to VMA, which sub-allocates them from shared pools and still promotes to
-		// dedicated when the driver reports VkMemoryDedicatedRequirements. Blanket-dedicated burned a whole
-		// allocation on every tiny texture (best-practices #69), wasting memory + VkDeviceMemory slots
-		// (maxMemoryAllocationCount).
+		// Plain sampled textures (the bulk: every material map, the 1x1 defaults) are left to VMA, which
+		// sub-allocates them from shared pools and still promotes to dedicated when the driver reports
+		// VkMemoryDedicatedRequirements. Blanket-dedicated burned a whole allocation on every tiny texture,
+		// wasting memory and VkDeviceMemory slots (maxMemoryAllocationCount).
 		const bool isRenderTarget = HasUsage(m_Desc.Usage, TextureUsage::ColorAttachment) ||
 		                            HasUsage(m_Desc.Usage, TextureUsage::DepthStencil) ||
 		                            HasUsage(m_Desc.Usage, TextureUsage::Storage);
-		if (isRenderTarget)
+		const uint64_t baseLevelBytes = uint64_t{m_Desc.Width} * m_Desc.Height * layers * m_Desc.SampleCount *
+		                                BytesPerPixel(m_Desc.Format);
+		if (UsesDedicatedImageMemory(isRenderTarget, baseLevelBytes))
 		{
 			allocCI.flags = VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
 		}

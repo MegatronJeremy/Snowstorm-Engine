@@ -15,7 +15,7 @@ becomes a failure instead of blocking), checks the exit code, and scans the log 
 ```
 py Scripts/smoke-test.py                 # 120 frames, 180s timeout/app (Editor 480s: it pays the cold cook), Debug build
 py Scripts/smoke-test.py --frames 300    # longer soak
-py Scripts/smoke-test.py --only Editor   # single target (Editor | Runtime | Pong | Reflections | AlphaBlend | Sprites | SpriteAtlas | Emitters)
+py Scripts/smoke-test.py --only Editor   # single target (Editor | Runtime | Pong | Reflections | AlphaBlend | Sprites | SpriteAtlas | SpritesLit | Emitters)
 py Scripts/smoke-test.py --only Runtime --project Projects/Pong/Pong.ssproj   # boot a non-Sandbox project the way Play Standalone does
 py Scripts/smoke-test.py --warnings-fail # treat [warning] lines as failures too
 py Scripts/smoke-test.py --from-exe-dir  # working directory = the exe's folder, as a double-click launches it
@@ -46,6 +46,7 @@ code, the frame loop, anything touching Vulkan), and not for docs/comment/build-
 Build first (`cmake --build build --config Debug`), then smoke-test. It needs a **real GPU/display**
 (Vulkan), so it is a **local** gate that cannot run on hosted CI. The GitHub `build` workflow
 compiles and runs the GPU-free unit tests (`ctest --test-dir build -C Debug --output-on-failure`),
+which time out after 600 s so a hang fails with its output instead of running into the job limit,
 nothing that needs a device. The harness sets `VK_ADD_LAYER_PATH` itself so validation layers load.
 
 The harness also sets `SS_VALIDATION_NONFATAL=1`: by default the Vulkan validation messenger

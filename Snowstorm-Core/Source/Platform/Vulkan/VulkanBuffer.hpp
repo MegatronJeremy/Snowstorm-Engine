@@ -40,7 +40,6 @@ namespace Snowstorm
 		VkBufferUsageFlags m_UsageFlags = 0;
 		VkMemoryPropertyFlags m_MemoryProperties = 0;
 
-		// Kept for SetDataAtFrameStart. It is idle whenever this buffer is, so the same guarantee covers both.
-		Scope<VulkanBuffer> m_FrameStaging;
+		bool m_QueuedFrameCopy = false; // SetDataAtFrameStart ran, so the destructor must cancel a pending copy
 	};
 }

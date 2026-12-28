@@ -2,6 +2,7 @@
 
 #include "Snowstorm/Render/FrameRingRule.hpp"
 #include "Snowstorm/Render/FrameSlotRing.hpp"
+#include "Snowstorm/Render/ImageAllocation.hpp"
 
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_vulkan.h"
@@ -759,6 +760,8 @@ namespace Snowstorm
 		init_info.MinImageCount = 2;
 		init_info.ImageCount = std::max(init_info.MinImageCount, static_cast<uint32_t>(context.GetSwapchainImages().size()));
 		init_info.UseDynamicRendering = true;
+		// The backend calls vkAllocateMemory once per buffer, bypassing VMA, so its small buffers are padded.
+		init_info.MinAllocationSize = kMinDedicatedAllocationSize;
 
 		init_info.CheckVkResultFn = [](const VkResult result)
 		{

@@ -229,3 +229,20 @@ TEST_CASE("Sprite culling is conservative behind a perspective eye", "[render][s
 	behind.Transform = glm::translate(glm::mat4(1.0f), {100.0f, 0.0f, 20.0f});
 	CHECK(SpriteIntersectsView(behind, vp));
 }
+
+TEST_CASE("The lit flag reaches the instance without changing the other flags", "[render][sprite]")
+{
+	std::vector<SpriteDraw> draws(3);
+	draws[0].Sequence = 0;
+	draws[1].Sequence = 1;
+	draws[1].Lit = true;
+	draws[2].Sequence = 2;
+	draws[2].Lit = true;
+	draws[2].Linear = true;
+
+	const auto instances = BuildSpriteInstances(draws);
+	REQUIRE(instances.size() == 3);
+	CHECK(instances[0].Flags == 0u);
+	CHECK(instances[1].Flags == kSpriteFlagLit);
+	CHECK(instances[2].Flags == (kSpriteFlagLit | kSpriteFlagLinear));
+}
