@@ -1,8 +1,11 @@
+#include <catch2/catch_test_case_info.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/reporters/catch_reporter_event_listener.hpp>
 #include <catch2/reporters/catch_reporter_registrars.hpp>
 
 #include "Snowstorm/Core/Log.hpp"
+
+#include <iostream>
 
 #ifdef _MSC_VER
 #include <crtdbg.h>
@@ -32,7 +35,7 @@ namespace
 #endif
 	}
 
-	struct LogInitListener final : Catch::EventListenerBase
+	struct TestRunListener final : Catch::EventListenerBase
 	{
 		using Catch::EventListenerBase::EventListenerBase;
 
@@ -41,7 +44,14 @@ namespace
 			ReportCrtFailuresToStderr();
 			Snowstorm::Log::Init();
 		}
+
+		// The suite is one ctest entry, so the last of these lines is what names a hung test. Flushed, since the
+		// CTest TIMEOUT that ends a hung run kills the process and whatever is still buffered is lost.
+		void testCaseStarting(const Catch::TestCaseInfo& info) override
+		{
+			std::cerr << "[test] " << info.name << std::endl;
+		}
 	};
 }
 
-CATCH_REGISTER_LISTENER(LogInitListener)
+CATCH_REGISTER_LISTENER(TestRunListener)
