@@ -40,3 +40,7 @@ jobs:
 
       - name: Run tests
         run: ctest --test-dir build -C Debug --output-on-failure
+
+      # Cooks the package's shaders, then fails if a second pass over the package still needs dxc.
+      - name: Stage the package
+        run: cmake --build build --config Debug --target stage-verify

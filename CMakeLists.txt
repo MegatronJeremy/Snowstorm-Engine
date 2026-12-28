@@ -43,11 +43,10 @@ add_subdirectory(Snowstorm-Runtime)
 # the layout mirrors the repo rather than flattening it, and it is what retires rule 3 (the baked
 # configure-time path) for a shipped build.
 #
-# Engine/cache IS staged, so a package starts warm rather than cooking shaders and meshes on its first
-# launch. It is generated content, so the directory is created at configure time to give the copy a
-# source even on a clean tree; run the engine with --cook.assets first to fill it, or the stage simply
-# carries whatever a previous run happened to warm. The stage dir stays writable either way, so anything
-# still cold is cooked in place on first run.
+# Engine/cache IS staged, so a package starts warm rather than cooking on its first launch. Shaders are
+# cooked by the stage itself (AssetCook, per staged project). Meshes and textures are whatever a previous
+# run warmed (--cook.assets fills them). The stage dir stays writable either way, so anything still cold
+# is cooked in place on first run.
 #
 # CACHE INTERNAL, not a plain set(), because a game consuming this engine via add_subdirectory needs to
 # see it: variables set here live in the engine's directory scope and do not reach the consumer's.
@@ -110,7 +109,46 @@ foreach(SS_CACHE_KIND shaders mesh texture ibl)
     file(MAKE_DIRECTORY "${SS_ENGINE_SOURCE_DIR}/Engine/cache/${SS_CACHE_KIND}")
 endforeach()
 
-add_custom_target(stage DEPENDS "${SS_STAGE_STAMP}")
+add_custom_target(stage-content DEPENDS "${SS_STAGE_STAMP}")
+add_custom_target(stage)
+add_dependencies(stage stage-content)
+
+# Fails when a staged package would still run dxc for a shader the cook plans. Not part of `stage`: it
+# checks the cook, and CI builds it.
+add_custom_target(stage-verify)
+add_dependencies(stage-verify stage)
+
+# Cooks a staged project's shaders into the stage's cache, with the stage as the engine root: the sources,
+# headers and dxc that key the SPIR-V are then the ones the package ships. Cooks are chained because they
+# write the same cache directory.
+function(snowstorm_stage_shaders SS_PROJECT_NAME SS_SSPROJ_NAME)
+    set(SS_COOK $<TARGET_FILE:AssetCook>
+        --engine-root "${SS_STAGE_DIR}"
+        --permutations "${SS_ENGINE_SOURCE_DIR}/Scripts/shader-permutations.txt"
+        --out "${SS_STAGE_DIR}/Engine/cache"
+        --project "${SS_STAGE_DIR}/Projects/${SS_PROJECT_NAME}/${SS_SSPROJ_NAME}")
+
+    add_custom_target(stage-shaders-${SS_PROJECT_NAME}
+        COMMAND ${SS_COOK}
+        COMMENT "Cooking shaders of ${SS_PROJECT_NAME} into the stage"
+        VERBATIM
+    )
+    add_dependencies(stage-shaders-${SS_PROJECT_NAME} AssetCook stage-content stage-project-${SS_PROJECT_NAME})
+    get_property(SS_PREVIOUS_COOK GLOBAL PROPERTY SS_STAGE_LAST_COOK)
+    if(SS_PREVIOUS_COOK)
+        add_dependencies(stage-shaders-${SS_PROJECT_NAME} ${SS_PREVIOUS_COOK})
+    endif()
+    set_property(GLOBAL PROPERTY SS_STAGE_LAST_COOK stage-shaders-${SS_PROJECT_NAME})
+    add_dependencies(stage stage-shaders-${SS_PROJECT_NAME})
+
+    add_custom_target(stage-verify-${SS_PROJECT_NAME}
+        COMMAND ${SS_COOK} --require-warm
+        COMMENT "Verifying the staged shaders of ${SS_PROJECT_NAME}"
+        VERBATIM
+    )
+    add_dependencies(stage-verify-${SS_PROJECT_NAME} stage)
+    add_dependencies(stage-verify stage-verify-${SS_PROJECT_NAME})
+endfunction()
 
 # What a GAME adds to the stage. Functions rather than a list the engine reads, because a consuming
 # game's executable and project only exist AFTER add_subdirectory(Snowstorm-Engine) has run, so nothing
@@ -157,6 +195,14 @@ function(snowstorm_stage_project SS_PROJECT_DIR)
     )
     add_custom_target(stage-project-${SS_PROJECT_NAME} DEPENDS "${SS_PROJECT_STAMP}")
     add_dependencies(stage stage-project-${SS_PROJECT_NAME})
+
+    file(GLOB SS_SSPROJ RELATIVE "${SS_PROJECT_DIR}" "${SS_PROJECT_DIR}/*.ssproj")
+    list(LENGTH SS_SSPROJ SS_SSPROJ_COUNT)
+    if(SS_SSPROJ_COUNT EQUAL 1)
+        snowstorm_stage_shaders(${SS_PROJECT_NAME} ${SS_SSPROJ})
+    else()
+        message(WARNING "${SS_PROJECT_DIR} has ${SS_SSPROJ_COUNT} .ssproj files: its stage cooks no shaders")
+    endif()
 endfunction()
 
 # This repository's own contributions: the editor, the generic player, the example game, and the sample
