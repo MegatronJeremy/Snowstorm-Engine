@@ -228,7 +228,9 @@ add_subdirectory(Tools/AssetCook)
 if(DEFINED ENV{CI} AND CMAKE_SOURCE_DIR STREQUAL SS_ENGINE_SOURCE_DIR)
     add_test(NAME stage_ships_cooked_assets
         COMMAND ${CMAKE_COMMAND} --build "${CMAKE_BINARY_DIR}" --config $<CONFIG> --target stage-verify)
-    set_tests_properties(stage_ships_cooked_assets PROPERTIES FIXTURES_SETUP staged TIMEOUT 3600)
+    # Uncompressed textures: block compression in Debug costs tens of minutes, and TextureCookTests covers it.
+    set_tests_properties(stage_ships_cooked_assets PROPERTIES FIXTURES_SETUP staged TIMEOUT 3600
+        ENVIRONMENT "SS_COOK_TEXTURES_COMPRESS=0")
     # The source index is keyed by this machine's paths, so a package holds none: reading one must fail.
     add_test(NAME stage_ships_no_source_index
         COMMAND ${CMAKE_COMMAND} -E cat "${SS_STAGE_DIR}/Engine/cache/source-index.json")

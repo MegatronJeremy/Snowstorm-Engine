@@ -16,8 +16,7 @@ set_tests_properties(assetcook_list_sponza PROPERTIES PASS_REGULAR_EXPRESSION
     "meshes 25\r?\nmaterials 25\r?\ntextures 69\r?\naudio 0\r?\nshaders 1\r?\nunresolved 0\r?\n")
 
 # Cooks shaders, meshes and textures into the build tree with no device, then proves a second run cooks nothing.
-# Not on this repository's CI, where stage_ships_cooked_assets does both over the same project and a second cold
-# texture cook would add about 20 minutes.
+# Not on this repository's CI, where stage_ships_cooked_assets does both over the same project.
 if(DEFINED ENV{CI} AND CMAKE_SOURCE_DIR STREQUAL SS_ENGINE_SOURCE_DIR)
     return()
 endif()
@@ -25,9 +24,11 @@ set(SS_COOK_SPONZA AssetCook --out "${CMAKE_CURRENT_BINARY_DIR}/cook-cache"
     --project "${SS_ENGINE_SOURCE_DIR}/Projects/Sandbox/Sandbox.ssproj")
 add_test(NAME assetcook_sponza COMMAND ${SS_COOK_SPONZA})
 add_test(NAME assetcook_sponza_warm COMMAND ${SS_COOK_SPONZA} --require-warm)
-# A cold Debug texture cook takes about 20 minutes on a hosted runner, near ctest's 1500 s default.
 set_tests_properties(assetcook_sponza PROPERTIES FIXTURES_SETUP cooked_sponza TIMEOUT 3600)
 set_tests_properties(assetcook_sponza_warm PROPERTIES FIXTURES_REQUIRED cooked_sponza)
+# Block compression in a Debug build costs tens of minutes, and TextureCookTests covers the encoders. Both
+# runs need it, or the warm one looks for other keys.
+set_tests_properties(assetcook_sponza assetcook_sponza_warm PROPERTIES ENVIRONMENT "SS_COOK_TEXTURES_COMPRESS=0")
 # The cache root ships in a package, so it holds no source index: reading one must fail.
 add_test(NAME assetcook_sponza_no_source_index
     COMMAND ${CMAKE_COMMAND} -E cat "${CMAKE_CURRENT_BINARY_DIR}/cook-cache/source-index.json")
