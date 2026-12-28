@@ -1,5 +1,6 @@
 #include "RendererService.hpp"
 
+#include "Snowstorm/Render/AlphaModeRules.hpp"
 #include "Snowstorm/Core/Application.hpp"
 #include "Snowstorm/Core/Base.hpp"
 #include "Snowstorm/Core/EngineCVars.hpp"
@@ -705,14 +706,15 @@ namespace Snowstorm
 
 	namespace
 	{
-		bool IsAlphaMaskedBatch(const MaterialInstance* material)
+		ShadowCasterRoute RouteShadowBatch(const MaterialInstance* material)
 		{
 			if (!material)
 			{
-				return false;
+				return ShadowCasterRoute::Solid;
 			}
 			const Material::Constants& c = material->GetConstants();
-			return c.AlphaMaskEnabled != 0 && c.AlbedoTextureIndex != 0;
+			return RouteShadowCaster(c.AlphaMaskEnabled != 0, material->IsSortedTransparent(), c.AlbedoTextureIndex != 0,
+			                         c.BaseColor.a, c.AlphaCutoff);
 		}
 	}
 
@@ -751,7 +753,10 @@ namespace Snowstorm
 		{
 			if (batch.Instances.empty() || !batch.Mesh)
 				continue;
-			if (splitMasked && IsAlphaMaskedBatch(batch.MaterialInstance.get()))
+			const ShadowCasterRoute route = RouteShadowBatch(batch.MaterialInstance.get());
+			if (route == ShadowCasterRoute::Skip)
+				continue;
+			if (splitMasked && route == ShadowCasterRoute::AlphaTested)
 			{
 				anyMasked = true;
 				continue;
@@ -787,12 +792,13 @@ namespace Snowstorm
 
 		for (auto& batch : m_Batches)
 		{
-			if (batch.Instances.empty() || !batch.Mesh || !IsAlphaMaskedBatch(batch.MaterialInstance.get()))
+			if (batch.Instances.empty() || !batch.Mesh ||
+			    RouteShadowBatch(batch.MaterialInstance.get()) != ShadowCasterRoute::AlphaTested)
 				continue;
 
 			const Material::Constants& c = batch.MaterialInstance->GetConstants();
-			const ShadowMaskedPush push{lightViewProj, c.AlbedoTextureIndex, c.AlphaMaskEnabled, c.AlphaCutoff,
-			                            c.BaseColor.a};
+			// The shader's clip flag is on for every batch routed here: Blend carries no mask flag of its own.
+			const ShadowMaskedPush push{lightViewProj, c.AlbedoTextureIndex, 1u, c.AlphaCutoff, c.BaseColor.a};
 			m_CommandContext->PushConstants(&push, sizeof(push), 0);
 
 			WriteBatchInstancedDraw(batch, " in masked shadow pass");
