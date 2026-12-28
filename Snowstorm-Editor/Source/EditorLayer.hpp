@@ -56,6 +56,9 @@ namespace Snowstorm
 		void InitializeActiveWorld();
 
 		bool TryLoadWorldFromFile(const std::string& scenePath);
+
+		// Ends a running play session without restoring its scene. Call before replacing the scene or World.
+		void EndPlayForSceneSwitch();
 		void LoadOrCreateStartupWorld();
 
 		// Queue a scene to load at the next frame boundary (see OnUpdate's pending-scene handling). Loading
