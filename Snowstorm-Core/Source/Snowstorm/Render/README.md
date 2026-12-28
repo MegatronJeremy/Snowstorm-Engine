@@ -4,7 +4,11 @@ Design decisions, measured numbers and known limits for the renderer and the tex
 
 ## Best-practices notes (#81)
 
-`--strict` logs two recurring notes. Small host-mapped buffers are already pooled (`SmallBufferPool.hpp`, #78). A note that remains comes from a device-local or readback buffer, or a driver that requires a dedicated allocation. The eager `UNDEFINED -> SHADER_READ_ONLY` transition in `VulkanTextureView::CreateImageView` is load-bearing for Sampled render targets: temporal history is read before any pass writes it, and the bindless descriptor declares `SHADER_READ_ONLY`, so skipping it trades the note for a layout error. `vulkan.diag.alloc` names the buffers and textures behind each note. Run it with `--validation.extra` on a GPU before changing either path.
+`--validation.extra` enables best-practices validation. `vulkan.diag.alloc` names the VMA buffers whose driver requires or prefers a dedicated allocation, and the Sampled targets behind the layout note.
+
+**"Memory block fully consumed" is fixed at its source, not filtered.** Small host-mapped buffers share `SmallBufferPool.hpp`. Attachments and storage images take a dedicated block only from `kMinDedicatedAllocationSize` (1 MiB, the validator's threshold) up (`ImageAllocation.hpp`), since the IBL cubes and BRDF LUT are smaller. The ImGui backend allocates one `VkDeviceMemory` per buffer outside VMA, so `MinAllocationSize` pads those to the same size. A note that still appears comes from a resource outside these three paths or from a driver that prefers a dedicated allocation.
+
+**`UNDEFINED -> SHADER_READ_ONLY_OPTIMAL` is accepted.** `VulkanTextureView::CreateImageView` transitions every owned image that is still `UNDEFINED`, so Sampled render targets, storage images, the IBL cubes and the BRDF LUT all report it. The transition is load-bearing: the view's bindless descriptor declares `SHADER_READ_ONLY_OPTIMAL`, and temporal history is bound for reading before any pass has written it. Skipping it trades the note for a layout error. The discarded contents are undefined either way. Removing the note properly means clearing each target at creation, which needs `TRANSFER_DST` usage on targets that lack it (or a clear pass per attachment), for no visible gain as long as history readers reject an invalid first frame, as the temporal resolve and the reservoir pass do. The message is not suppressed, since a filter on its ID would also hide real discards.
 
 ## Descriptor sets
 
