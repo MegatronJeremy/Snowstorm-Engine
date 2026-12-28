@@ -172,16 +172,18 @@ namespace Snowstorm
 			glm::mat4 CascadeViewProj[CascadeMath::kMaxCascades]{};
 			glm::vec4 CascadeAtlasRect[CascadeMath::kMaxCascades]{};
 			glm::vec4 CascadeSplits{0.0f};    // view-space far distance of cascade i
-			glm::vec4 CascadeBiasScale{1.0f}; // world texel size of cascade i over cascade 0
+			glm::vec4 CascadeBiasScale{1.0f}; // normal offset: texel size of cascade i over cascade 0
 			glm::vec4 CascadeViewDepthRow{0.0f};
 			uint32_t CascadeCount = 0;
 			uint32_t CascadeAtlasIndex = 0;
 			float CascadeFadeStart = 0.0f;
 			uint32_t _CascadePad0 = 0;
 			glm::vec4 CascadeBlendStart{0.0f};
+			glm::vec4 CascadeDepthBiasScale{1.0f}; // depth bias: cascade width over its depth range
 		};
 		static_assert(offsetof(FrameCB, CascadeViewProj) % 16 == 0 && offsetof(FrameCB, CascadeCount) % 16 == 0 &&
 		              offsetof(FrameCB, CascadeBlendStart) % 16 == 0 &&
+		              offsetof(FrameCB, CascadeDepthBiasScale) % 16 == 0 &&
 		              sizeof(FrameCB) % 16 == 0);
 	}
 
@@ -537,6 +539,7 @@ namespace Snowstorm
 			}
 			frame.CascadeSplits = b.Splits;
 			frame.CascadeBiasScale = b.BiasScale;
+			frame.CascadeDepthBiasScale = b.DepthBiasScale;
 			frame.CascadeViewDepthRow = m_SunCascadeFit.ViewDepthRow;
 			frame.CascadeCount = b.Count;
 			frame.CascadeAtlasIndex = m_CascadeAtlasIndex;
