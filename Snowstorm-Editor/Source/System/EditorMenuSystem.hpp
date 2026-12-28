@@ -27,7 +27,7 @@ namespace Snowstorm
 		void SaveSceneAction(EditorNotificationsSingleton& notify);
 		void SaveSceneAsAction(EditorNotificationsSingleton& notify);
 
-		void DrawImportModelPopup(EditorNotificationsSingleton& notify);
+		void DrawImportAssetPopup(EditorNotificationsSingleton& notify);
 
 		// New Project modal: separate Name + Location fields (Location has a "..." browse-folder
 		// button), mirroring Hazel's UI_ShowNewProjectPopup. The actual project directory becomes

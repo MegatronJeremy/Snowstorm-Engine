@@ -83,7 +83,7 @@ namespace Snowstorm::FileDialog
 			for (const FileDialogFilter& filter : filters)
 			{
 				names.push_back(ToWide(filter.Name));
-				patterns.push_back(L"*." + ToWide(filter.Extension));
+				patterns.push_back(ToWide(FileDialogPattern(filter)));
 				specs.push_back({names.back().c_str(), patterns.back().c_str()});
 			}
 			return !specs.empty() && SUCCEEDED(dialog.SetFileTypes(static_cast<UINT>(specs.size()), specs.data()));
@@ -152,10 +152,10 @@ namespace Snowstorm::FileDialog
 
 		if (SetFileTypes(*dialog.Get(), filters))
 		{
-			// The first filter is the initially selected type (1-based index), and its extension is the one
-			// appended to a name typed without one.
+			// The first filter is the initially selected type (1-based index), and its first extension is the
+			// one appended to a name typed without one.
 			dialog->SetFileTypeIndex(1);
-			const std::wstring defaultExtension = ToWide(filters.front().Extension);
+			const std::wstring defaultExtension = ToWide(filters.front().Extensions.front());
 			dialog->SetDefaultExtension(defaultExtension.c_str());
 		}
 
