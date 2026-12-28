@@ -96,7 +96,7 @@ namespace Snowstorm
 			// A pipeline bakes its VkShaderModules at creation, so recompiled SPIR-V is invisible until the
 			// VkPipeline is rebuilt from it. Each Reload() self-skips when its shader is unchanged, so this is
 			// cheap. Runs in the AssetSync phase (before Render), so no command buffer is open when the pipeline
-			// drains the device and swaps its handle.
+			// swaps its handle. The old one is retired, not destroyed, since frames in flight may bind it.
 			Pipeline::ForEachLive([](const Ref<Pipeline>& pipeline)
 			                      { pipeline->Reload(); });
 		}

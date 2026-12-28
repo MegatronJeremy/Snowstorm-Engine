@@ -17,7 +17,7 @@ namespace Snowstorm
 		// Weak registry of every live pipeline, so the shader-reload sweep can find them without any owner
 		// having to publish its pipelines. Weak so the registry never keeps a pipeline alive past its owner;
 		// dead entries are pruned during ForEachLive. The mutex guards only the vector: Create/Register may be
-		// called from any thread, while Reload (vkDeviceWaitIdle + handle swap) must still run at a frame
+		// called from any thread, while Reload (retire the old handle, build a new one) must still run at a frame
 		// boundary on the render thread.
 		struct LiveState
 		{
