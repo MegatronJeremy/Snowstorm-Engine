@@ -17,7 +17,7 @@ namespace Snowstorm
 	public:
 		explicit SourceHashIndex(std::filesystem::path indexFile);
 
-		// The process-wide index, persisted to Engine/cache/source-index.json.
+		// The process-wide index, persisted to <DerivedDataRoot()>/source-index.json.
 		static SourceHashIndex& Get();
 
 		// 0 when the file cannot be read, which callers treat as a cache miss.
