@@ -152,7 +152,7 @@ namespace Snowstorm
 
 		// Live MSAA: rebuild every cached scene-material pipeline in place at the new sample count. Material
 		// instances hold a Ref to the same Pipeline object, so the in-place swap reaches them with no cache
-		// eviction or re-resolution. Called (with the GPU drained) when render.msaa changes, alongside the scene
+		// eviction or re-resolution. Called when render.msaa changes, alongside the scene
 		// target reallocation, so pipelines and targets agree on the sample count. No-op if nothing is cached.
 		void RebuildPipelinesForSampleCount(uint32_t samples);
 

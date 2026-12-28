@@ -13,6 +13,21 @@
 
 namespace Snowstorm
 {
+	namespace
+	{
+		std::filesystem::path s_Root;
+	}
+
+	std::filesystem::path DerivedDataRoot()
+	{
+		return s_Root.empty() ? EngineAssetPath("Engine/cache") : s_Root;
+	}
+
+	void SetDerivedDataRoot(const std::filesystem::path& root)
+	{
+		s_Root = root;
+	}
+
 	uint64_t DerivedDataKey(const uint64_t sourceHash, const uint32_t formatVersion, const std::span<const std::byte> inputs)
 	{
 		std::vector<std::byte> bytes(sizeof(sourceHash) + sizeof(formatVersion) + inputs.size());
@@ -29,7 +44,7 @@ namespace Snowstorm
 	{
 		char name[17];
 		std::snprintf(name, sizeof(name), "%016llx", static_cast<unsigned long long>(key));
-		std::filesystem::path p = EngineAssetPath("Engine/cache");
+		std::filesystem::path p = DerivedDataRoot();
 		p /= kind;
 		p /= name;
 		p += extension;

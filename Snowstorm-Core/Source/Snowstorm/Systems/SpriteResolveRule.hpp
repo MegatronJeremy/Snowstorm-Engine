@@ -11,12 +11,12 @@ namespace Snowstorm
 		Resolve
 	};
 
-	// Texture 0 never touches a view game code assigned: only a view the system itself set (ResolvedFrom != 0) is dropped.
-	inline SpriteResolveAction DecideSpriteResolve(const SpriteComponent& s)
+	// Handle 0 never touches a view game code assigned: only a view the system itself set (resolvedFrom != 0) is dropped.
+	inline SpriteResolveAction DecideSpriteResolve(const AssetHandle handle, const AssetHandle resolvedFrom, const bool hasView)
 	{
-		if (s.Texture == 0)
-			return s.ResolvedFrom != 0 ? SpriteResolveAction::Drop : SpriteResolveAction::None;
-		if (s.ResolvedFrom == s.Texture && s.View)
+		if (handle == 0)
+			return resolvedFrom != 0 ? SpriteResolveAction::Drop : SpriteResolveAction::None;
+		if (resolvedFrom == handle && hasView)
 			return SpriteResolveAction::None;
 		return SpriteResolveAction::Resolve;
 	}

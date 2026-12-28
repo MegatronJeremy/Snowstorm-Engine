@@ -26,8 +26,8 @@ namespace Snowstorm
 	{
 	public:
 		// Make the IBL maps for the given environment available this frame. The first call creates the output
-		// textures, so RenderSystem drains the GPU before it (NeedsDrain). A re-bake needs no drain: it writes
-		// the set that is not published (IBLOutputRing) and RenderSystem asks CanRebake first. Two paths:
+		// textures, which no frame in flight can reference. A re-bake writes the set that is not published
+		// (IBLOutputRing) and RenderSystem asks CanRebake first. Neither drains the GPU. Two paths:
 		//   * DISK-CACHE HIT (#34): the maps for this environment's hash are on disk -> create the output
 		//     textures and upload the cached bytes (SetCubeData / SetData). No shaders, no pipelines, no compute
 		//     -- this is the ~300 ms cold-bake skip. Fully synchronous; marks baked immediately.
@@ -49,9 +49,6 @@ namespace Snowstorm
 			m_BakeRetire.Advance();
 			m_Ring.Tick();
 		}
-
-		// True until the output textures exist. RenderSystem drains the GPU before creating them.
-		[[nodiscard]] bool NeedsDrain() const { return !m_Outputs[0].IrradianceCube; }
 
 		// False while frames in flight may still read the set a re-bake would write.
 		[[nodiscard]] bool CanRebake() const;
