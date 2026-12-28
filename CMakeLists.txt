@@ -228,6 +228,11 @@ add_subdirectory(Tools/AssetCook)
 if(DEFINED ENV{CI} AND CMAKE_SOURCE_DIR STREQUAL SS_ENGINE_SOURCE_DIR)
     add_test(NAME stage_ships_cooked_assets
         COMMAND ${CMAKE_COMMAND} --build "${CMAKE_BINARY_DIR}" --config $<CONFIG> --target stage-verify)
+    set_tests_properties(stage_ships_cooked_assets PROPERTIES FIXTURES_SETUP staged TIMEOUT 3600)
+    # The source index is keyed by this machine's paths, so a package holds none: reading one must fail.
+    add_test(NAME stage_ships_no_source_index
+        COMMAND ${CMAKE_COMMAND} -E cat "${SS_STAGE_DIR}/Engine/cache/source-index.json")
+    set_tests_properties(stage_ships_no_source_index PROPERTIES WILL_FAIL TRUE FIXTURES_REQUIRED staged)
 endif()
 
 # 2. Set the default startup project for Visual Studio/Rider
