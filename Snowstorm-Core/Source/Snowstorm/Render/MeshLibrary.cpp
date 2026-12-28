@@ -6,8 +6,8 @@
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
 
-#include "Snowstorm/Assets/AssetFileTime.hpp"
 #include "Snowstorm/Assets/MeshCache.hpp"
+#include "Snowstorm/Assets/MeshSourceHash.hpp"
 #include "Snowstorm/Core/Log.hpp"
 
 #include <glm/geometric.hpp>
@@ -188,7 +188,7 @@ namespace Snowstorm
 		// Parse a model file ONCE and extract EVERY submesh. Same import flags as the live path so cooked
 		// geometry is identical. Returns nullptr on parse failure. This is the fix for the cold-cook storm:
 		// one ReadFile per file instead of one per submesh.
-		std::shared_ptr<MeshLibrary::ParsedFile> ParseWholeFile(const std::string& filepath, const uint64_t sourceTime)
+		std::shared_ptr<MeshLibrary::ParsedFile> ParseWholeFile(const std::string& filepath, const uint64_t sourceHash)
 		{
 			Assimp::Importer importer;
 			const aiScene* scene = importer.ReadFile(filepath,
@@ -201,7 +201,7 @@ namespace Snowstorm
 			}
 
 			auto parsed = std::make_shared<MeshLibrary::ParsedFile>();
-			parsed->SourceWriteTime = sourceTime;
+			parsed->SourceHash = sourceHash;
 			parsed->Submeshes.reserve(scene->mNumMeshes);
 			for (uint32_t i = 0; i < scene->mNumMeshes; ++i)
 			{
@@ -226,11 +226,6 @@ namespace Snowstorm
 	{
 		// CPU-only: safe on a worker thread. No m_Meshes access (that map holds GPU resources and is
 		// main-thread-only); the caller finalizes on the main thread via FinalizeCooked.
-		// For the IN-MEMORY parsed-file cache below only. mtime is the right key there: that cache lives
-		// for one process, so a timestamp cannot be stale in a way that matters. The on-disk artifact is
-		// the opposite case and checks a content hash, which is why it takes the path instead.
-		const uint64_t sourceTime = GetFileWriteTimeU64(filepath);
-
 		// Fast path: this submesh's cooked blob already on disk (no Assimp).
 		if (auto blob = MeshCacheIO::Load(filepath, submeshIndex))
 		{
@@ -249,17 +244,20 @@ namespace Snowstorm
 			return blob;
 		}
 
+		// The parse is reused only for the same content the blob is named by, or an edited .bin would be
+		// cooked from the old parse into the new entry.
+		const uint64_t sourceHash = MeshSourceHash(filepath);
 		std::shared_ptr<ParsedFile> parsed;
 		{
 			std::lock_guard guard(m_ParseMutex);
-			if (const auto it = m_ParsedFiles.find(filepath); it != m_ParsedFiles.end() && it->second->SourceWriteTime == sourceTime)
+			if (const auto it = m_ParsedFiles.find(filepath); it != m_ParsedFiles.end() && it->second->SourceHash == sourceHash)
 			{
 				parsed = it->second;
 			}
 		}
 		if (!parsed)
 		{
-			parsed = ParseWholeFile(filepath, sourceTime);
+			parsed = ParseWholeFile(filepath, sourceHash);
 			if (!parsed)
 			{
 				return std::nullopt;

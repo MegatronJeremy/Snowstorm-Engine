@@ -11,7 +11,7 @@ namespace Snowstorm
 	class MeshMetaCacheIO
 	{
 	public:
-		// Engine/cache/mesh/<DerivedDataKey>.json over the source bytes and the submesh (-1 = whole file).
+		// Engine/cache/mesh/<DerivedDataKey>.json over MeshSourceHash and the submesh (-1 = whole file).
 		static std::filesystem::path GetCachePath(uint64_t sourceHash, int submeshIndex);
 
 		static std::optional<MeshBounds> Load(const std::filesystem::path& sourcePath, int submeshIndex);
