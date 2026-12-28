@@ -103,4 +103,5 @@ __pycache__/
 /*.diff
 /_*.txt
 Scripts/.scene-captures/
+Scripts/.pixel-pan/
 Scripts/.buffer-diff/
