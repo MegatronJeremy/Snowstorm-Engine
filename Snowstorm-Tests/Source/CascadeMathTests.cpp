@@ -220,6 +220,57 @@ TEST_CASE("cascade selection: first split covering the depth, count past the las
 	REQUIRE(CascadeMath::SelectCascade(splits, 0, 1.0f) == 0);
 }
 
+namespace
+{
+	// Sun straight down on a slice of radius 10 at the origin: the volume is x,z in [-10, 10], and y from
+	// -10 (far side) to 10 + pullback 5 (near plane, toward the sun).
+	Frustum DownwardCascade()
+	{
+		return Frustum::FromViewProjection(
+		    CascadeMath::CascadeViewProj({glm::vec3(0.0f), 10.0f}, glm::vec3(0.0f, -1.0f, 0.0f), 1024, 5.0f));
+	}
+
+	AABB UnitBoxAt(const glm::vec3& c)
+	{
+		return {c - glm::vec3(1.0f), c + glm::vec3(1.0f)};
+	}
+}
+
+TEST_CASE("cascade cull: a box inside or straddling the volume casts", "[cascade]")
+{
+	const Frustum f = DownwardCascade();
+	REQUIRE(CascadeMath::CastsIntoCascade(f, UnitBoxAt(glm::vec3(0.0f))));
+	REQUIRE(CascadeMath::CastsIntoCascade(f, UnitBoxAt(glm::vec3(10.5f, 0.0f, 0.0f))));
+	REQUIRE(CascadeMath::CastsIntoCascade(f, {glm::vec3(-100.0f), glm::vec3(100.0f)}));
+}
+
+TEST_CASE("cascade cull: a box outside sideways is dropped", "[cascade]")
+{
+	const Frustum f = DownwardCascade();
+	for (const glm::vec3 c : {glm::vec3(13.0f, 0.0f, 0.0f), glm::vec3(-13.0f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, 13.0f),
+	                          glm::vec3(0.0f, 0.0f, -13.0f)})
+	{
+		REQUIRE_FALSE(CascadeMath::CastsIntoCascade(f, UnitBoxAt(c)));
+	}
+}
+
+TEST_CASE("cascade cull: a box toward the light is kept only within the pullback", "[cascade]")
+{
+	const Frustum f = DownwardCascade();
+	REQUIRE(CascadeMath::CastsIntoCascade(f, UnitBoxAt(glm::vec3(0.0f, 13.0f, 0.0f))));
+	REQUIRE_FALSE(CascadeMath::CastsIntoCascade(f, UnitBoxAt(glm::vec3(0.0f, 500.0f, 0.0f))));
+}
+
+TEST_CASE("cascade cull: a box beyond the far side is dropped", "[cascade]")
+{
+	REQUIRE_FALSE(CascadeMath::CastsIntoCascade(DownwardCascade(), UnitBoxAt(glm::vec3(0.0f, -13.0f, 0.0f))));
+}
+
+TEST_CASE("cascade cull: a box without computed bounds is kept", "[cascade]")
+{
+	REQUIRE(CascadeMath::CastsIntoCascade(DownwardCascade(), {glm::vec3(0.0f), glm::vec3(0.0f)}));
+}
+
 TEST_CASE("cascade blend: no band and no fade leaves hard selection", "[cascade]")
 {
 	const auto inv = glm::inverse(CameraViewProj({0, 5, 0}));
