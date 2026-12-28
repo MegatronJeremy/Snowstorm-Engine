@@ -127,6 +127,8 @@ namespace Snowstorm::CVars
 
 	CVar<bool> AsCompaction{"render.as.compaction", false, "Build each BLAS with ALLOW_COMPACTION, read back its compacted size and copy it into a smaller allocation when that saves memory. Costs one extra copy per BLAS at build time. Startup-only.", CVarFlags::ReadOnly};
 
+	CVar<bool> AsRebuildEveryFrame{"render.as.rebuild_every_frame", false, "Rebuild the TLAS and re-upload its tables on every frame while an RT effect is active, as dragging a mesh does. For measuring that cost."};
+
 	CVar<std::string> BakeScene{"scene.bake", "", "Bake a scene to Assets/Scenes/<name>.world then exit. Value: 'stress' (procedural) or a model path (.gltf/.glb/.obj/.fbx)", CVarFlags::ReadOnly};
 
 	CVar<std::string> DumpMeshTangents{"debug.dump_mesh_tangents", "", "Analyze a model's UV/tangent structure across seams (#74) then exit. Value: model path", CVarFlags::ReadOnly};
@@ -247,6 +249,8 @@ namespace Snowstorm::CVars
 	CVar<bool> LightClusterAssign{"render.lights.cluster", false, "EXPERIMENTAL (#66). Build per-cluster light lists on the CPU each frame (64 px tiles, 24 exponential depth slices, point and spot lights as range spheres) and keep their statistics for the Performance panel. Nothing shades from the lists yet, so it changes no pixels; it costs clusters x lights sphere tests per frame on the main thread.", CVarFlags::Persist};
 	CVar<int> LightClusterMaxPerCluster{"render.lights.cluster.max", 32, "Lights kept per cluster (fixed stride); overlapping lights past it are dropped and counted as overflow (render.lights.cluster)", CVarFlags::Persist};
 	CVar<bool> LightClusterShade{"render.lights.cluster.shade", false, "EXPERIMENTAL (#66). DefaultLit shades point and spot lights from the per-cluster lists instead of looping over every light (implies the CPU assignment of render.lights.cluster). Same lights in the same order, so pixels match unless a cluster overflows render.lights.cluster.max. Only the presented camera at the scene-target size uses the lists; render.scale != 1 and every other pass loop over all lights.", CVarFlags::Persist};
+	CVar<float> Lights2DScale{"render.lights2d.scale", 1.0f, "2D light buffer size as a fraction of the sprite target (Canvas2D lit sprites, #345). Clamped to [0.25, 1].", CVarFlags::Persist};
+	CVar<int> Lights2DMax{"render.lights2d.max", 64, "Point lights drawn into the 2D light buffer per viewport. Visible lights past it are dropped, keeping the lowest entity ids.", CVarFlags::Persist};
 	CVar<int> ShadowDirectionals{"render.shadow.directionals", 1, "Directional lights that get a raster shadow map: the primary uses the sun map, up to 3 more share one atlas (each costs a full scene depth pass). 1 = primary only. Ray-traced shadows ignore this (every casting directional traces).", CVarFlags::Persist};
 	CVar<bool> ShadowCascadeFit{"render.shadow.cascades.fit", false, "Compute the per-frame sun cascade fit (CascadeMath) for the primary directional. Consumed by render.shadow.cascades.render (#58)."};
 	CVar<bool> ShadowCascadeRender{"render.shadow.cascades.render", false, "Render the sun cascade fit into a 2x2 cascade atlas (needs render.shadow.cascades.fit). Lighting is unchanged unless render.shadow.cascades.shade samples it; the cost is one depth pass per cascade (#58)."};
@@ -303,7 +307,7 @@ namespace Snowstorm::CVars
 
 	CVar<float> IBLIntensity{"render.ibl.intensity", 0.75f, "Multiplier on the IBL ambient contribution", CVarFlags::Persist};
 
-	CVar<float> GISpecAmbientFade{"render.gi.spec_ambient_fade", 1.0f, "When RT GI is active, fade the un-occluded env-cube SPECULAR ambient by roughness (0 = off/old behavior, 1 = full linear roughness fade). Rough surfaces' wide env-specular lobe otherwise acts as a second un-occluded ambient overlapping the occluded diffuse GI, over-filling shadows vs the path-traced reference.", CVarFlags::Persist};
+	CVar<float> GISpecAmbientFade{"render.gi.spec_ambient_fade", 1.0f, "When RT GI is active, fade the env-cube SPECULAR ambient by roughness (0 = no fade, 1 = full linear roughness fade), on top of the occlusion by the traced GI that is always applied. Lets rough surfaces' wide env-specular lobe defer further to the traced GI.", CVarFlags::Persist};
 
 	CVar<float> GIBounceAmbient{"render.gi.bounce_ambient", 0.5f, "#39: scale on the un-occluded IBL ambient added at each RT-GI secondary hit (0..1; 1 = old behavior). The GI gather is itself the indirect-diffuse estimator, so a full un-occluded ambient at every bounce double-counts the sky and floods shadowed nooks (residual over-brightness vs the path-traced reference after #163). Default 0.5 measured to improve FLIP AND SSIM on all viewpoints vs the reference; the path tracer injects no free ambient per bounce.", CVarFlags::Persist};
 

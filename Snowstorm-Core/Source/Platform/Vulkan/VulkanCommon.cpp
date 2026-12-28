@@ -56,6 +56,19 @@ namespace Snowstorm
 
 	void RecordFrameHeadWork(const VkCommandBuffer cmd, const uint32_t frameSlot)
 	{
+		// The queued TLAS build reads BLASes written by earlier immediate submits (build, compaction copy), which
+		// end without a barrier. Their fence makes those writes available, not visible to the build's reads.
+		VkMemoryBarrier2 blasBarrier{.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+		blasBarrier.srcStageMask = VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
+		blasBarrier.srcAccessMask = VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
+		blasBarrier.dstStageMask = VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
+		blasBarrier.dstAccessMask = VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR;
+
+		VkDependencyInfo blasDep{.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+		blasDep.memoryBarrierCount = 1;
+		blasDep.pMemoryBarriers = &blasBarrier;
+		vkCmdPipelineBarrier2(cmd, &blasDep);
+
 		s_FrameHeadWork.Drain(cmd, frameSlot);
 
 		VkMemoryBarrier2 barrier{.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};

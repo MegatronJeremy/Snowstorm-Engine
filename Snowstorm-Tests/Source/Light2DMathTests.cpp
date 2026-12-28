@@ -95,3 +95,29 @@ TEST_CASE("The 2D light cap keeps the same lights whatever order they arrive in"
 	CHECK(f.Points[1].Sequence == 5u);
 	CHECK(f.Dropped == 1u);
 }
+
+TEST_CASE("2D light instances fold intensity into the colour", "[render][light2d]")
+{
+	Light2DDraw light;
+	light.Position = {1.0f, 2.0f, 3.0f};
+	light.Color = {1.0f, 0.5f, 0.25f};
+	light.Intensity = 2.0f;
+	light.Radius = 4.0f;
+	light.Falloff = 1.5f;
+
+	const auto instances = BuildLight2DInstances({light});
+	REQUIRE(instances.size() == 1);
+	CHECK(instances[0].PositionRadius == glm::vec4{1.0f, 2.0f, 3.0f, 4.0f});
+	CHECK(instances[0].ColorFalloff == glm::vec4{2.0f, 1.0f, 0.5f, 1.5f});
+}
+
+TEST_CASE("The 2D light buffer extent is clamped and never empty", "[render][light2d]")
+{
+	CHECK(Light2DBufferExtent(1920, 1.0f) == 1920);
+	CHECK(Light2DBufferExtent(1920, 0.5f) == 960);
+	CHECK(Light2DBufferExtent(3, 0.5f) == 2);
+	CHECK(Light2DBufferExtent(100, 0.0f) == 25);
+	CHECK(Light2DBufferExtent(100, 4.0f) == 100);
+	CHECK(Light2DBufferExtent(100, std::nanf("")) == 100);
+	CHECK(Light2DBufferExtent(0, 1.0f) == 1);
+}
