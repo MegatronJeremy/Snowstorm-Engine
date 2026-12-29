@@ -136,11 +136,8 @@ PARAM_SPACE = {
 # removal of a filter that earns its keep under motion and on disocclusion. That is a gap in the
 # measurement, not evidence the knobs do nothing, and the motion objective is what closes it.
 #
-# render.taa.depth_reject IS searched here, and the reason it was previously left out does not hold up.
-# It was excluded on the grounds that it is held at 0 by choice, but the gates all run
-# SS_CONFIG_IGNORE=1, so they take the CODE default of 0.02 and never saw 0 at all. A disocclusion
-# reject also cannot be evaluated on a static viewpoint, which has no disocclusion, so the motion gate
-# is the first thing able to measure it.
+# render.taa.depth_reject is searched here although its default is 0 (off): a static viewpoint has no
+# disocclusion, so only the motion gate can measure a disocclusion reject.
 MOTION_PARAM_SPACE = {
     "rtgi": [
         ("SS_RENDER_GI_DENOISE_ITERATIONS", 0, 5, True, 3),      # a-trous passes: each doubles tap stride
