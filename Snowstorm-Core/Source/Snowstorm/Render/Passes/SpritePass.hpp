@@ -40,12 +40,20 @@ namespace Snowstorm
 		void Draw(CommandContext& ctx, uint32_t frameIndex, uint64_t frameCounter, const glm::mat4& viewProjection,
 		          Batch batch, PixelFormat colorFormat, const LightBuffer& lights);
 
+		// The same instances into the radiance buffer of the content-driven light (Radiance2DEmit.frag).
+		void DrawRadiance(CommandContext& ctx, uint32_t frameIndex, uint64_t frameCounter,
+		                  const glm::mat4& viewProjection, Batch batch, PixelFormat colorFormat);
+
 	private:
 		void EnsurePipeline(PixelFormat colorFormat);
+		void EnsureRadiancePipeline(PixelFormat colorFormat);
+		void Record(CommandContext& ctx, const Ref<Pipeline>& pipeline, uint32_t frameIndex, uint64_t frameCounter,
+		            const glm::mat4& viewProjection, Batch batch, const LightBuffer& lights);
 		void EnsureSamplers();
-		void Upload(uint32_t frameIndex);
+		void Upload(uint32_t frameIndex, const Pipeline& pipeline);
 
 		Ref<Pipeline> m_Pipeline;
+		Ref<Pipeline> m_RadiancePipeline; // same set 1 layout, so both use m_Sets
 		PixelFormat m_ColorFormat = PixelFormat::Unknown;
 		Ref<Sampler> m_PointSampler;
 		Ref<Sampler> m_LinearSampler;

@@ -27,6 +27,7 @@ namespace Snowstorm
 	inline constexpr uint32_t kSpriteFlagLinear = 1u;
 	inline constexpr uint32_t kSpriteFlagLit = 2u;      // multiplied by the 2D light buffer
 	inline constexpr uint32_t kSpriteFlagEmissive = 4u; // adds the emissive texel after the light multiply
+	inline constexpr uint32_t kSpriteFlagOccluder = 8u; // solid in the radiance buffer, unused by Sprite.frag
 
 	// Texel rect (x, y, w, h; origin top-left, the order rows are stored) to the UV offset and scale the vertex
 	// stage applies to the unit quad. A zero width or height selects the whole texture. The rect clamps to the
@@ -65,6 +66,7 @@ namespace Snowstorm
 		bool Emissive = false; // has an emissive view, at EmissiveIndex
 		uint32_t EmissiveIndex = 0;
 		float EmissiveIntensity = 0.0f;
+		bool Occluder = false;
 	};
 
 	[[nodiscard]] inline glm::mat4 SpriteModelMatrix(const SpriteDraw& d)
@@ -107,6 +109,12 @@ namespace Snowstorm
 			          return a.Sequence < b.Sequence; });
 	}
 
+	// Whether the sprite takes part in content-driven light: it emits or it blocks.
+	[[nodiscard]] inline bool SpriteWritesRadiance(const SpriteDraw& d)
+	{
+		return d.Occluder || (d.Emissive && d.EmissiveIntensity > 0.0f);
+	}
+
 	[[nodiscard]] inline std::vector<SpriteInstance> BuildSpriteInstances(std::vector<SpriteDraw>& draws)
 	{
 		SortSpriteDraws(draws);
@@ -119,7 +127,8 @@ namespace Snowstorm
 			inst.Tint = d.Tint;
 			inst.UvRect = d.UvRect;
 			inst.TextureIndex = d.TextureIndex;
-			inst.Flags = (d.Linear ? kSpriteFlagLinear : 0u) | (d.Lit ? kSpriteFlagLit : 0u);
+			inst.Flags = (d.Linear ? kSpriteFlagLinear : 0u) | (d.Lit ? kSpriteFlagLit : 0u) |
+			             (d.Occluder ? kSpriteFlagOccluder : 0u);
 			if (d.Emissive && d.EmissiveIntensity > 0.0f)
 			{
 				inst.Flags |= kSpriteFlagEmissive;

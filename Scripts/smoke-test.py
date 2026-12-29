@@ -72,6 +72,8 @@ TARGETS = [
      "Projects/Sandbox/assets/scenes/SpriteAtlas.world", {}),
     ("SpritesLit", "Snowstorm-Runtime/{config}/Snowstorm-Runtime.exe",
      "Projects/Sandbox/assets/scenes/Sprites-Lit.world", {}),
+    ("LavaWall", "Snowstorm-Runtime/{config}/Snowstorm-Runtime.exe",
+     "Projects/Sandbox/assets/scenes/Lava-Wall.world", {"SS_RENDER_LIGHTS2D_GI": "1"}),
     ("Emitters", "Snowstorm-Runtime/{config}/Snowstorm-Runtime.exe",
      "Projects/Sandbox/assets/scenes/Emitters.world",
      {"SS_RENDER_PATHTRACE": "1", "SS_RENDER_PATHTRACE_EMISSIVENEE": "1"}),
@@ -345,7 +347,7 @@ def main() -> int:
     ap.add_argument("--config", default="Debug", help="Build config dir under build/ (default Debug)")
     ap.add_argument("--build-dir", default="build", help="Build directory (default build)")
     ap.add_argument("--triplet", default="x64-windows", help="vcpkg triplet for the validation-layer path (default x64-windows)")
-    ap.add_argument("--only", default=None, help="Run only this target by name (e.g. Editor | Runtime | Pong | Reflections | AlphaBlend | Sprites | SpriteAtlas | SpritesLit | Emitters | GrazingGlossy)")
+    ap.add_argument("--only", default=None, help="Run only this target by name (e.g. Editor | Runtime | Pong | Reflections | AlphaBlend | Sprites | SpriteAtlas | SpritesLit | LavaWall | Emitters | GrazingGlossy)")
     ap.add_argument("--warnings-fail", action="store_true", help="Treat [warning] lines as failures")
     ap.add_argument("--strict", action="store_true", help="Enable extra Vulkan validation (synchronization + best-practices)")
     ap.add_argument("--staged", action="store_true",
