@@ -94,7 +94,7 @@ FLIP and PSNR compare display-space images. The means and block errors come from
 - Every motion-gate number on this page was captured before 9cfb0fed (#645), when the capture labelled the image of route frame N+1 as N. All motion metrics include that one-frame misregistration, and how much it moves them is unmeasured. The static gate is unaffected.
 - The reference is unbiased but finite: after enough accumulation frames it is converged for these scenes, not exact. `--ref-frames` sets it, and `--fresh-ref` is needed after a change that could move the reference itself.
 - `render.pathtrace.emissivenee` (off by default) has no committed baseline, its frame cost is unmeasured, and its on/off agreement has a local exception ([Emissive NEE](#emissive-nee)).
-- `render.pathtrace.validreflection` (off by default) bends the specular shading normal so that the mirror reflection stays above the geometric surface at grazing glossy edges. With a warm shader cache it does not brighten the mean. No image shows its effect on a grazing glossy surface, and its frame cost is unmeasured.
+- `render.pathtrace.validreflection` (off by default) bends the specular shading normal so that the mirror reflection stays above the geometric surface at grazing glossy edges. With a warm shader cache it does not brighten the mean. The specular lobe takes its cosine from the bent normal, so it gains no energy. No image shows its effect on a grazing glossy surface, and its frame cost is unmeasured.
 
 ## Reproduce
 

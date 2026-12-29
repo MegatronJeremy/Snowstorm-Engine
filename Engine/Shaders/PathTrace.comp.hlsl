@@ -461,6 +461,8 @@ float3 SpecularNormal(Hit h, float3 V)
 }
 
 // Evaluate the full BSDF (diffuse + specular) for a given L, returning brdf * NoL (radiance weight).
+// Each lobe takes its cosine from its own normal: a specular BRDF built on Nr but weighted by dot(h.N, L) gains
+// energy by dot(h.N, L) / dot(Nr, L), which is unbounded at grazing.
 float3 EvalBsdf(Hit h, float3 Nr, float3 V, float3 L)
 {
 	const float NoL = dot(h.N, L);
@@ -485,10 +487,10 @@ float3 EvalBsdf(Hit h, float3 Nr, float3 V, float3 L)
 		const float D = D_GGX(NoH, a);
 		const float Vis = V_SmithGGX(saturate(NoVr), saturate(NoLr), a);
 		const float3 F = F_Schlick(VoH, f0);
-		spec = D * Vis * F; // height-correlated Smith V already includes the 1/(4 NoV NoL) denominator
+		spec = D * Vis * F * NoLr; // height-correlated Smith V already includes the 1/(4 NoV NoL) denominator
 	}
 
-	return (diffuse + spec) * NoL;
+	return diffuse * NoL + spec;
 }
 
 // Solid-angle pdf of the BSDF sampler for an arbitrary L (the mixture pdf over the diffuse + specular lobes).

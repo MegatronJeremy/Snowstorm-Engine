@@ -666,7 +666,7 @@ build\Snowstorm-Runtime\Release\Snowstorm-Runtime.exe --config.ignore --startup.
 py -c "import numpy as n; a,b=[n.load(f'grazing-vr-{m}_hdr.npy')[...,:3].astype('f8') for m in ('off','on')]; h,w=a.shape[:2]; y=slice(h*45//100,h); [print(k, 'mean on/off', b[y,x].mean()/a[y,x].mean()) for k,x in (('flat',slice(0,w*15//100)),('rippled',slice(w*55//100,w)))]; l=lambda v: (v/(1+v))**(1/2.2); n.save('grazing-vr-diff.npy', abs(l(b)-l(a)))"
 ```
 
-Expected: the flat ratio is 1 (it is the control, so a change there means something else moved), and the rippled ratio is well above 1, because with the flag off the specular reflection dips below the floor and returns black bands. The sphere should lose a dark rim at its silhouette.
+Expected: the flat ratio is 1 (it is the control, so a change there means something else moved), and the rippled ratio is above 1 (about 1.3 in a numpy mirror of the specular path), because with the flag off the specular reflection dips below the floor and returns black bands. A rippled floor that comes out brighter than the sky it reflects is an energy gain, not a removed artifact. The sphere should lose a dark rim at its silhouette.
 
 Frame cost is the `PathTrace` pass time of the same view. Run each a few times, since GPU clocks move it:
 
