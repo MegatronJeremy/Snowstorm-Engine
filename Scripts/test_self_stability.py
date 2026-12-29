@@ -109,6 +109,20 @@ def test_evaluate_skips_black_and_gapped_pairs(tmp_path):
     assert result["summary"]["mean"] == 0.0
 
 
+def test_motion_is_reported_and_parked_pairs_are_counted(tmp_path, capsys):
+    write_capture(tmp_path, [noise(0), noise(1), noise(2)])
+    moving = motion(dx=3, dy=4)
+    moving[:, :16] = 0.0  # sky does not dilute the mean
+    np.save(tmp_path / "2_mv.npy", moving.astype(np.float16))
+    out = tmp_path / "result.json"
+    assert ss.main([str(tmp_path), "--json", str(out)]) == 0
+    result = json.loads(out.read_text())
+    assert [p["motionPx"] for p in result["pairs"]] == pytest.approx([0.0, 5.0], abs=1e-2)
+    assert result["summary"]["staticPairs"] == 1
+    assert result["summary"]["motionPx"] == pytest.approx(2.5, abs=1e-2)
+    assert "motion: mean 2.50" in capsys.readouterr().out
+
+
 def test_cli_writes_json(tmp_path, capsys):
     write_capture(tmp_path, [noise(0), noise(1)])
     out = tmp_path / "result.json"

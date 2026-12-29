@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 
 LUMA = np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+STATIC_PX = 0.01  # a pair whose mean motion is below this did not move
 
 
 def compress_luma(rgb):
@@ -123,6 +124,13 @@ def residual(prev_color, color, mv, prev_mv, near=0.1, far=1000.0, depth_tol=0.0
     return np.where(valid, diff, 0.0), valid
 
 
+def motion_px(mv, h, w):
+    """Mean motion in colour pixels over the geometry pixels, which the mask of residual() includes."""
+    mv = resample_nearest(np.asarray(mv, dtype=np.float32), h, w)
+    length = np.hypot(mv[..., 0] * w, mv[..., 1] * h)[mv[..., 2] > 0.0]
+    return float(length[np.isfinite(length)].mean())
+
+
 def load_sequence(root):
     """Manifest frames in capture order. Raises ValueError on a capture this cannot measure."""
     path = Path(root) / "manifest.json"
@@ -167,11 +175,12 @@ def evaluate(root, near=0.1, far=1000.0, depth_tol=0.02):
             skipped.append({"frame": index, "why": "no comparable pixel"})
             continue
         values = diff[valid]
-        pairs.append({"frame": index, "mean": float(values.mean()), "p95": float(np.percentile(values, 95)),
+        pairs.append({"frame": index, "motionPx": motion_px(mv, *color.shape[:2]), "mean": float(values.mean()), "p95": float(np.percentile(values, 95)),
                       "coverage": float(valid.mean())})
     if not pairs:
         raise ValueError("no frame pair could be measured")
-    summary = {key: float(np.mean([p[key] for p in pairs])) for key in ("mean", "p95", "coverage")}
+    summary = {key: float(np.mean([p[key] for p in pairs])) for key in ("mean", "p95", "coverage", "motionPx")}
+    summary["staticPairs"] = sum(p["motionPx"] < STATIC_PX for p in pairs)
     summary["worstFrame"] = max(pairs, key=lambda p: p["mean"])["frame"]
     return {"near": near, "far": far, "depthTol": depth_tol, "summary": summary, "pairs": pairs, "skipped": skipped}
 
@@ -196,6 +205,7 @@ def main(argv=None):
     print(f"{len(result['pairs'])} frame pairs, {len(result['skipped'])} skipped, "
           f"{s['coverage']:.1%} of pixels compared")
     print(f"shimmer (compressed luma, 0..1): mean {s['mean']:.5f}  p95 {s['p95']:.5f}  worst frame {s['worstFrame']}")
+    print(f"motion: mean {s['motionPx']:.3f} px per pair, {s['staticPairs']} pairs with none")
     if args.json:
         Path(args.json).write_text(json.dumps(result, indent=2) + "\n")
     return 0

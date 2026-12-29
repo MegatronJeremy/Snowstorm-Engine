@@ -485,7 +485,7 @@ Two tolerances gate each buffer on the absolute per-pixel error (mean over RGB, 
 
 ## Self temporal stability (shimmer, no reference)
 
-`Scripts/self-stability.py` reprojects each exported frame onto the next by the engine's motion vectors and reports the change that motion does not explain: the mean and 95th percentile of the absolute difference in compressed luminance (`L/(1+L)`, 0..1), averaged over adjacent frame pairs, plus the share of pixels compared. Lower is steadier. It needs no path trace, so it can compare SSAO, SSR or denoiser settings where no reference exists. It reports numbers only: there is no baseline or threshold.
+`Scripts/self-stability.py` reprojects each exported frame onto the next by the engine's motion vectors and reports the change that motion does not explain: the mean and 95th percentile of the absolute difference in compressed luminance (`L/(1+L)`, 0..1), averaged over adjacent frame pairs, plus the share of pixels compared and the mean motion in colour pixels of each pair. Lower is steadier. Blur lowers it too, so a lower value is an improvement only if sharpness or reference error (`quality-bench.py`, `quality-motion.py`) has not got worse. It needs no path trace, so it can compare SSAO, SSR or denoiser settings where no reference exists. It reports numbers only: there is no baseline or threshold.
 
 Capture into an empty directory (the export appends to an existing manifest), in the Runtime or the editor. `render.compare` is required by the export, and `dataset.jitter` stays off:
 
@@ -503,7 +503,8 @@ What the number covers:
 - The colour is the export's `lr` channel: the forward pass's linear HDR scene colour, **before** the temporal resolve, tonemap, FXAA and sharpening. It therefore includes denoised AO, GI, reflections and shadows, but says nothing about how stable TAA makes the presented image.
 - Disocclusion uses the depth packed in the motion-vector target, with `TemporalResolve`'s slope-aware test (`--depth-tol`, default `render.rt.depth_reject`), its closest-depth velocity dilation and its nearest-texel history depth. That depth is fp16, so one fp16 step is added to the tolerance: far from the camera only large depth gaps are detected. `--near` and `--far` must match the camera (the manifest does not record them).
 - Pixels without geometry (sky) and pixels that reproject off screen are excluded. Sprites and sorted-transparent meshes write no motion vectors.
-- Bilinear reprojection leaves a residual on textured surfaces under sub-pixel motion even for a perfectly stable renderer, and lighting that really changes counts too. Compare two settings over the same camera path, resolution and frame count. The absolute value has no meaning across paths.
+- Bilinear reprojection leaves a residual on textured surfaces under sub-pixel motion even for a perfectly stable renderer, and lighting that really changes counts too. The absolute value has no meaning across paths.
+- The export starts after `dataset.export.warmup` frames (default 60), not when the scene is ready, while the camera path holds its first pose until assets and shaders have loaded. Which poses a capture covers therefore depends on load time, and parked frames read as perfectly stable. Warm the caches (run each setting once beforehand) and raise `SS_DATASET_EXPORT_WARMUP` past loading. Two runs are comparable only if their per-pair motion (`pairs[].motionPx` in the JSON) agrees: the same camera path, resolution and frame count is not sufficient. A parked camera is valid to measure, and the summary counts the pairs without motion.
 
 `Scripts/test_self_stability.py` covers the script on synthetic sequences. It has not been run on a capture from a GPU.
 
