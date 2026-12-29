@@ -39,6 +39,7 @@ TEST_CASE("SpriteComponent round-trips every reflected property", "[serialize][s
 	s.Lit = true;
 	s.Emissive = AssetHandle{987654321098765ull};
 	s.EmissiveIntensity = 2.5f;
+	s.Occluder = true;
 
 	World loaded;
 	Reload(world, loaded);
@@ -58,6 +59,7 @@ TEST_CASE("SpriteComponent round-trips every reflected property", "[serialize][s
 	CHECK(g.Lit);
 	CHECK(g.Emissive.Value() == 987654321098765ull);
 	CHECK(g.EmissiveIntensity == 2.5f);
+	CHECK(g.Occluder);
 }
 
 TEST_CASE("SpriteComponent writes no runtime state", "[serialize][sprite]")
@@ -105,4 +107,5 @@ TEST_CASE("Missing sprite keys load the component defaults", "[serialize][sprite
 	CHECK_FALSE(g.Lit);
 	CHECK(g.Emissive.Value() == 0ull);
 	CHECK(g.EmissiveIntensity == 1.0f);
+	CHECK_FALSE(g.Occluder);
 }

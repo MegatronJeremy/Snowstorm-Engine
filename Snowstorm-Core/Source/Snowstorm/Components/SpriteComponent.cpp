@@ -27,7 +27,8 @@ namespace Snowstorm
 		    .property("Filter", &SpriteComponent::Filter)
 		    .property("Lit", &SpriteComponent::Lit)
 		    .property("Emissive", &SpriteComponent::Emissive)(metadata("AssetType", static_cast<int>(AssetType::Texture)))
-		    .property("EmissiveIntensity", &SpriteComponent::EmissiveIntensity)(metadata("Speed", 0.05f));
+		    .property("EmissiveIntensity", &SpriteComponent::EmissiveIntensity)(metadata("Speed", 0.05f))
+		    .property("Occluder", &SpriteComponent::Occluder);
 	}
 
 	AUTO_REGISTER_COMPONENT(SpriteComponent);

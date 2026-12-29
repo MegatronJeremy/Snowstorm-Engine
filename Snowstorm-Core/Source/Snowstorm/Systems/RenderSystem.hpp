@@ -8,6 +8,7 @@
 #include "Snowstorm/Render/IBLInvalidation.hpp"
 #include "Snowstorm/Render/Passes/DDGIPass.hpp"
 #include "Snowstorm/Render/Passes/IBLBakePass.hpp"
+#include "Snowstorm/Render/Passes/Light2DGIPass.hpp"
 #include "Snowstorm/Render/Passes/Light2DPass.hpp"
 #include "Snowstorm/Render/Passes/PostProcessPass.hpp"
 #include "Snowstorm/Render/Passes/PresentPass.hpp"
@@ -117,10 +118,15 @@ namespace Snowstorm
 		void RenderCanvas2D(FrameContext& fc, const CameraPick& cam, const RenderTargetComponent& vpRT,
 		                    const std::string& passSuffix);
 
+		// The sprites of a Canvas2D frame that can be seen and have a texture, unsorted.
+		[[nodiscard]] std::vector<SpriteDraw> GatherSprites(FrameContext& fc, const glm::mat4& viewProjection);
+
 		// Gathers the 2D lights and adds the Lights2D pass that fills this viewport's light buffer, sized to a
-		// sprite target of width x height (times render.lights2d.scale). Only for a frame with lit sprites.
+		// sprite target of width x height (times render.lights2d.scale). With render.lights2d.gi, the emissive and
+		// occluder sprites of `draws` then add their light to it. Only for a frame with lit sprites.
 		[[nodiscard]] Ref<Texture> AddLights2D(FrameContext& fc, const glm::mat4& viewProjection,
-		                                       const std::string& passSuffix, uint32_t width, uint32_t height);
+		                                       const std::string& passSuffix, uint32_t width, uint32_t height,
+		                                       const std::vector<SpriteDraw>& draws);
 
 		// Build the ordered per-viewport effect list once (lazy, on first RenderViewport). Effects are added
 		// as they're extracted from the RenderViewport monolith (#120).
@@ -149,6 +155,7 @@ namespace Snowstorm
 
 		SpritePass m_SpritePass;
 		Light2DPass m_Light2DPass;
+		Light2DGIPass m_Light2DGIPass;
 		bool m_Warned2DLightCap = false;
 		PixelUpscalePass m_PixelUpscalePass;
 
