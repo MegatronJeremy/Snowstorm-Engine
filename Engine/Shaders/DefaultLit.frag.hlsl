@@ -222,6 +222,53 @@ float RayTraceSoftShadow(float3 positionWS, float3 Ng, float3 L, float tMax, flo
 // RayTraceShadow / RayTraceSoftShadow STAY above: the primary sun/point/spot lighting still traces them.
 #endif
 
+// Sun cascades covering a world position. Mirrors CascadeMath::SelectCascade and ComputeSampleWeights.
+struct SunCascade
+{
+	uint Index;
+	float Blend; // weight of cascade Index + 1, above 0 only inside a blend band
+	float Fade;  // weight of "unshadowed" towards the last split
+	bool Covered;
+};
+
+SunCascade SelectSunCascade(float3 positionWS)
+{
+	// Selection by the fit camera's view depth. Past the last split the sun is unshadowed.
+	const float viewDepth = dot(CascadeViewDepthRow, float4(positionWS, 1.0));
+	SunCascade s;
+	s.Index = 0;
+	s.Blend = 0.0;
+	s.Fade = 0.0;
+	[unroll] for (uint c = 0; c < 3; ++c)
+	{
+		s.Index += (c + 1 < CascadeCount && viewDepth >= CascadeSplits[c]) ? 1u : 0u;
+	}
+	s.Covered = viewDepth < CascadeSplits[s.Index];
+	if (s.Covered && viewDepth > CascadeBlendStart[s.Index])
+	{
+		s.Blend = (viewDepth - CascadeBlendStart[s.Index]) / (CascadeSplits[s.Index] - CascadeBlendStart[s.Index]);
+	}
+	if (s.Covered && viewDepth > CascadeFadeStart)
+	{
+		s.Fade = (viewDepth - CascadeFadeStart) / (CascadeSplits.w - CascadeFadeStart);
+	}
+	return s;
+}
+
+// Debug view 11: a colour per cascade (red, green, blue, yellow), mixed across the blend band like the shadow
+// lookups and returning to white with the distance fade and past the last split.
+float3 SunCascadeTint(float3 positionWS)
+{
+	static const float3 kTint[4] = {float3(1.0, 0.3, 0.3), float3(0.3, 1.0, 0.3), float3(0.3, 0.4, 1.0), float3(1.0, 1.0, 0.3)};
+	const SunCascade s = SelectSunCascade(positionWS);
+	if (!s.Covered)
+	{
+		return float3(1.0, 1.0, 1.0);
+	}
+	const float3 tint = lerp(kTint[s.Index], kTint[min(s.Index + 1, 3u)], s.Blend);
+	return lerp(tint, float3(1.0, 1.0, 1.0), s.Fade);
+}
+
 // Directional-sun shadow: RT ray query (when RTShadowEnabled) or the raster shadow map (dedicated map,
 // gated by ShadowMapIndex; 0 = no shadows). `Ng`/`L`/`pixelPos` are only used by the RT path.
 //
@@ -258,7 +305,7 @@ float SampleSunShadow(DirectionalLight light, float3 positionWS, float3 Ng, floa
 	float4 atlasRect = float4(0, 0, 1, 1);
 	float biasScale = 1.0;
 	float depthBiasScale = 1.0;
-	// Sun cascade cross-fade and distance fade. Mirrors CascadeMath::ComputeSampleWeights.
+	// Sun cascade cross-fade and distance fade.
 	uint nextCascade = 0;
 	float blend = 0.0;
 	float fade = 0.0;
@@ -267,31 +314,19 @@ float SampleSunShadow(DirectionalLight light, float3 positionWS, float3 Ng, floa
 		texIndex = ShadowMapIndex;
 		if (CascadeCount != 0u && CascadeAtlasIndex != 0u)
 		{
-			// Cascade selection by the fit camera's view depth. Past the last split the sun is unshadowed.
-			const float viewDepth = dot(CascadeViewDepthRow, float4(positionWS, 1.0));
-			uint cascade = 0;
-			[unroll] for (uint c = 0; c < 3; ++c)
-			{
-				cascade += (c + 1 < CascadeCount && viewDepth >= CascadeSplits[c]) ? 1u : 0u;
-			}
-			if (viewDepth >= CascadeSplits[cascade])
+			const SunCascade s = SelectSunCascade(positionWS);
+			if (!s.Covered)
 			{
 				return 1.0;
 			}
 			texIndex = CascadeAtlasIndex;
-			viewProj = CascadeViewProj[cascade];
-			atlasRect = CascadeAtlasRect[cascade];
-			biasScale = CascadeBiasScale[cascade];
-			depthBiasScale = CascadeDepthBiasScale[cascade];
-			if (viewDepth > CascadeBlendStart[cascade])
-			{
-				blend = (viewDepth - CascadeBlendStart[cascade]) / (CascadeSplits[cascade] - CascadeBlendStart[cascade]);
-				nextCascade = cascade + 1;
-			}
-			if (viewDepth > CascadeFadeStart)
-			{
-				fade = (viewDepth - CascadeFadeStart) / (CascadeSplits.w - CascadeFadeStart);
-			}
+			viewProj = CascadeViewProj[s.Index];
+			atlasRect = CascadeAtlasRect[s.Index];
+			biasScale = CascadeBiasScale[s.Index];
+			depthBiasScale = CascadeDepthBiasScale[s.Index];
+			blend = s.Blend;
+			nextCascade = s.Index + 1;
+			fade = s.Fade;
 		}
 	}
 	else
@@ -921,6 +956,11 @@ float4 main(PSInput i) : SV_Target0
 	else
 	{
 		color += EmissiveColor;
+	}
+
+	if (DebugCascades != 0)
+	{
+		color *= SunCascadeTint(i.PositionWS);
 	}
 
 	// Output raw LINEAR HDR radiance into the HDR scene target. The exposure/ACES/sRGB output transform

@@ -234,7 +234,7 @@ namespace Snowstorm::CascadeMath
 	}
 
 	// First cascade whose far split covers `viewDepth`; `count` when it is past the last (unshadowed).
-	// Mirrors the selection loop in DefaultLit.frag.hlsl SampleSunShadow.
+	// Mirrors the selection loop in DefaultLit.frag.hlsl SelectSunCascade.
 	inline uint32_t SelectCascade(const glm::vec4& splits, uint32_t count, float viewDepth)
 	{
 		for (uint32_t i = 0; i < count; ++i)
@@ -256,7 +256,7 @@ namespace Snowstorm::CascadeMath
 		float Fade = 0.0f;
 	};
 
-	// Mirrors the weights in DefaultLit.frag.hlsl SampleSunShadow.
+	// Mirrors the weights in DefaultLit.frag.hlsl SelectSunCascade.
 	inline SampleWeights ComputeSampleWeights(const ShadingBlock& b, float viewDepth)
 	{
 		SampleWeights w;
