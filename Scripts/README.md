@@ -580,6 +580,32 @@ never this machine's persisted `SnowstormConfig.cfg`. Note that only `all-rt` an
 three shadow entries override `render.shadows.mode`: every other technique renders with the default
 shadow map, so shadowing is a constant across them rather than something they measure.
 
+### RT shadow over-brightness A/Bs (#623)
+
+Two default-off switches, each compared off and on against the same path-traced reference, which reads neither. Build Debug, then run from the repo root in PowerShell. For each switch:
+
+1. `render.ibl.exclude_sun` (IBL cubes without the sun disk): `$v = "SS_RENDER_IBL_EXCLUDE_SUN"`
+2. `render.gi.spec_skip_ao` (no AO on env-cube specular under RT GI or SSGI): `$v = "SS_RENDER_GI_SPEC_SKIP_AO"`
+
+```
+Remove-Item "Env:$v" -ErrorAction Ignore
+py Scripts/quality-bench.py --only rtgi
+py Scripts/quality-bench.py --only all-rt
+py Scripts/analyze-shadow-fill.py
+Set-Item "Env:$v" 1
+py Scripts/quality-bench.py --only rtgi
+py Scripts/quality-bench.py --only all-rt
+py Scripts/analyze-shadow-fill.py
+Remove-Item "Env:$v"
+```
+
+- Set one switch at a time, and never pass `--update-baseline`.
+- Read the atrium `shadow_fill` of the `all-rt (current defaults)` row (1 matches the path trace) and FLIP on the three viewpoints.
+- `exclude_sun` removes light. It is supported if `shadow_fill` moves toward 1 and FLIP does not get worse.
+- `spec_skip_ao` replaces an AO factor of at most 1 with 1, so it can keep or raise `shadow_fill` but never lower it. FLIP decides: it is supported if `all-rt` FLIP improves on the three viewpoints and `rtgi` FLIP does not get worse. Report `shadow_fill` next to FLIP as the cost.
+- The `rtgi` pair runs with the AO mode off, so the switch drops material AO alone. In the `all-rt` pair it drops material AO times RTAO. If `rtgi` gets worse while `all-rt` improves, a default change should keep material AO.
+- Before a default change, run `--only raster` too for `exclude_sun`, which also changes raster's ambient. `spec_skip_ao` cannot change a frame without GI (RT or SSGI).
+
 ### Emissive NEE convergence (`Emitters.world`)
 
 `render.pathtrace.emissivenee` (#154) changes only the path tracer's noise, so NEE on and off must converge to the same image. `Projects/Sandbox/assets/scenes/Emitters.world` is the scene for that check: a room open towards the camera, with a black sky and no analytic lights, lit only by a ceiling panel, a thin cool wall strip and a small warm cube (different sizes, powers and orientations, one of them a 12-triangle mesh), with a glossy floor and a metal block so both MIS strategies carry weight. Every surface is flat-shaded, so it does not exercise smooth normals.
