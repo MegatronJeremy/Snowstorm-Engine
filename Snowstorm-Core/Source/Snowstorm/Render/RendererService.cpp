@@ -71,7 +71,7 @@ namespace Snowstorm
 			// GI-ratio occlusion in DefaultLit, so rough surfaces' wide lobe defers further to the traced GI.
 			// 0 = no fade, 1 = full linear roughness fade. Reuses a former pad slot (layout unchanged).
 			float GISpecAmbientFade = 0.0f;
-			float _IBLPad1 = 0.0f;
+			uint32_t EnvSpecSkipAO = 0; // #623: 1 = no AO on the env-cube specular under RT GI
 			float _IBLPad2 = 0.0f;
 
 			// Texture mip-LOD bias (#44 TAA): negative when the color pass is jittered so sampling fetches a
@@ -460,6 +460,7 @@ namespace Snowstorm
 			frame.PrefilteredMipCount = fd.IBL.PrefilteredMipCount;
 			frame.IBLIntensity = CVars::IBLIntensity.Get();
 			frame.GISpecAmbientFade = CVars::GISpecAmbientFade.Get();
+			frame.EnvSpecSkipAO = CVars::GISpecSkipAO.Get() ? 1u : 0u;
 		}
 
 		// RT reflections (#118): active only when render.reflections.mode is RT AND the device supports RT
