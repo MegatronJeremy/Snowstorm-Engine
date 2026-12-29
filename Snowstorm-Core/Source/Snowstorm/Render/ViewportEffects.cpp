@@ -9,6 +9,7 @@
 #include "Snowstorm/Core/EngineCVars.hpp"
 #include "Snowstorm/ECS/TrackedRegistry.hpp"
 #include "Snowstorm/Render/FrameData.hpp"
+#include "Snowstorm/Render/FrameViewStamp.hpp"
 #include "Snowstorm/Render/RenderGraph.hpp"
 #include "Snowstorm/Render/RendererService.hpp"
 #include "Snowstorm/Render/RendererUtils.hpp"
@@ -2378,7 +2379,11 @@ namespace Snowstorm
 				const Ref<Texture> presentImg = v.RT.PresentTarget->GetDesc().ColorAttachments[0].View->GetTexture();
 				const std::string basePath = CVars::QualityCapturePath.Get();
 				const std::vector<uint64_t> wanted = ParseRouteFrameList(CVars::QualityCaptureAtPathFrames.Get());
-				const RendererService::FrameViewInfo view = fc.Renderer.GetFrameViewInfo();
+				// Stamped from the camera this image is drawn with. RendererService::GetFrameViewInfo() still holds
+				// the previous frame while the viewport passes are being added.
+				RendererService::FrameViewInfo view{};
+				const bool onPath = v.Cam.Transform && fc.Reg.any_of<CameraPathComponent>(v.Cam.Entity);
+				StampCameraView(view, v.Cam.Transform, onPath ? &fc.Reg.Read<CameraPathComponent>(v.Cam.Entity) : nullptr);
 
 				// HDR half (#157): v.SceneColor is pre-exposure, pre-tonemap radiance. Copy it 1:1 into a target this
 				// effect owns (TransferSrc exists only here, so no hot target gains a usage flag and nothing runs

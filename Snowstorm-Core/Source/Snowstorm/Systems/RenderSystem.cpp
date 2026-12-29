@@ -28,6 +28,7 @@
 #include "Snowstorm/Render/RendererService.hpp"
 #include "Snowstorm/Render/RenderTarget.hpp"
 #include "Snowstorm/Render/SceneBounds.hpp"
+#include "Snowstorm/Render/FrameViewStamp.hpp"
 #include "Snowstorm/Render/SpriteBatch.hpp"
 #include "Snowstorm/Render/VelocityPolicy.hpp"
 #include "Snowstorm/Render/Texture.hpp"
@@ -250,17 +251,9 @@ namespace Snowstorm
 			const glm::vec2 size = reg.Read<ViewportComponent>(presentViewport).Size;
 			view.Width = static_cast<uint32_t>(size.x);
 			view.Height = static_cast<uint32_t>(size.y);
-			if (const CameraPick pick = FindCameraForViewport(reg, presentViewport); pick.Transform)
-			{
-				view.CameraPosition = pick.Transform->Position;
-				view.CameraRotation = pick.Transform->Rotation;
-				if (reg.any_of<CameraPathComponent>(pick.Entity))
-				{
-					const auto& path = reg.Read<CameraPathComponent>(pick.Entity);
-					view.PathFrame = path.Frame;
-					view.PathActive = path.Started;
-				}
-			}
+			const CameraPick pick = FindCameraForViewport(reg, presentViewport);
+			const bool onPath = pick.Transform && reg.any_of<CameraPathComponent>(pick.Entity);
+			StampCameraView(view, pick.Transform, onPath ? &reg.Read<CameraPathComponent>(pick.Entity) : nullptr);
 			renderer.SetFrameViewInfo(view);
 
 			RendererService::ClusterStats clusterStats{};
