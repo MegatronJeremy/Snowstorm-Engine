@@ -1,11 +1,14 @@
 // CPU-only asset cook front end: needs no device and no active Project.
 //
 //   AssetCook --list --project <file.ssproj> [--scene <path>]...
-//   AssetCook --out <cacheRoot> --project <file.ssproj> [--scene <path>]... [--require-warm]
+//   AssetCook --out <cacheRoot> --project <file.ssproj> [--scene <path>]... [--from <cacheRoot> | --require-warm]
 //
 // --engine-root <dir> reads Engine/Shaders and Tools/dxc from another tree (the stage). --permutations <file>
 // names the permutation table, by default <engine root>/Scripts/shader-permutations.txt.
-// --require-warm fails when any stage had to run dxc, which proves a previous cook covers the plan.
+// --from names another cache root, laid out the same (the development cache): an artifact of the plan that
+// --out lacks and that one holds is copied instead of cooked. Nothing outside the plan is copied.
+// --require-warm fails when any stage had to run dxc, which proves a previous cook covers the plan. It is
+// refused with --from, where a copy would hide the miss it looks for.
 // --list prints the reference closure of the scenes (default: the project's StartScene). A relative --scene
 // resolves against the project directory, like StartScene.
 // --out cooks into <cacheRoot>, laid out like Engine/cache: every engine shader (CVars, not scenes, decide which
@@ -59,6 +62,7 @@ namespace
 		bool RequireWarm = false;
 		fs::path Project;
 		fs::path Out;
+		fs::path From;
 		fs::path EngineRoot;
 		fs::path Permutations;
 		std::vector<fs::path> Scenes;
@@ -81,6 +85,8 @@ namespace
 				o.Permutations = argv[++i];
 			else if (a == "--out" && hasValue)
 				o.Out = argv[++i];
+			else if (a == "--from" && hasValue)
+				o.From = argv[++i];
 			else if (a == "--project" && hasValue)
 				o.Project = argv[++i];
 			else if (a == "--scene" && hasValue)
@@ -91,9 +97,10 @@ namespace
 				return std::nullopt;
 			}
 		}
-		if (o.List != o.Out.empty() || o.Project.empty())
+		if (o.List != o.Out.empty() || o.Project.empty() || (!o.From.empty() && (o.List || o.RequireWarm)))
 		{
-			std::cerr << "usage: AssetCook (--list | --out <cacheRoot> [--require-warm]) --project <file.ssproj> [--scene <path>]...\n"
+			std::cerr << "usage: AssetCook (--list | --out <cacheRoot> [--from <cacheRoot> | --require-warm])\n"
+			             "                 --project <file.ssproj> [--scene <path>]...\n"
 			             "                 [--engine-root <dir>] [--permutations <file>]\n";
 			return std::nullopt;
 		}
@@ -157,13 +164,14 @@ namespace
 
 	// The geometry blob and bounds of one mesh registry row. A whole-file mesh has no geometry blob: a run
 	// parses its source every time.
-	bool CookMesh(MeshLibrary& library, const fs::path& file, const int submesh, bool& cooked)
+	bool CookMesh(MeshLibrary& library, const fs::path& file, const int submesh, const fs::path& from, bool& cooked)
 	{
 		const uint64_t sourceHash = MeshSourceHash(file);
 		if (sourceHash == 0)
 			return false;
 
 		const fs::path bounds = MeshMetaCacheIO::GetCachePath(sourceHash, submesh);
+		TakeDerivedData(from, bounds);
 		cooked = !fs::exists(bounds);
 		MeshBounds computed{};
 		if (submesh < 0)
@@ -174,6 +182,7 @@ namespace
 		}
 
 		const fs::path geometry = MeshCacheIO::GetCachePath(sourceHash, submesh);
+		TakeDerivedData(from, geometry);
 		cooked = cooked || !fs::exists(geometry);
 		const std::optional<CookedMesh> mesh = library.LoadCookedCPU(file.string(), submesh);
 		if (mesh && !fs::exists(bounds) && ComputeMeshBoundsFromVertices(mesh->Vertices, computed))
@@ -192,7 +201,7 @@ namespace
 			const AssetMetadata* meta = registry.GetMetadata(AssetHandle(handle));
 			const VirtualPath::AssetRef ref = VirtualPath::SplitSubResource(meta->Path.string());
 			bool wasCold = false;
-			if (!CookMesh(library, ResolveContentPath(project.GetAssetDirectory(), ref.Path), ref.SubResource, wasCold))
+			if (!CookMesh(library, ResolveContentPath(project.GetAssetDirectory(), ref.Path), ref.SubResource, options.From, wasCold))
 			{
 				std::cerr << "FAIL: mesh not cooked: " << meta->Path.string() << "\n";
 				++failed;
@@ -219,6 +228,7 @@ namespace
 			const TextureCookPlan plan = PlanTextureCook(variant.Role, variant.Srgb, CVars::CompressTextures.Get(),
 			                                             CVars::TextureQuality.Get());
 			const fs::path blob = TextureCacheIO::GetCachePath(sourceHash, plan.Key);
+			TakeDerivedData(options.From, blob);
 			const bool wasCold = !fs::exists(blob);
 			if (sourceHash == 0 || !Texture::DecodeCPU(file, variant.Role, variant.Srgb) || !fs::exists(blob))
 			{
@@ -262,6 +272,7 @@ namespace
 
 		const std::vector<ShaderCookJob> jobs = PlanShaderCook(sources, shaderDir / "Mesh.vert.hlsl", materialShaders, table);
 		const fs::path cacheDir = options.Out / "shaders";
+		const fs::path sharedDir = options.From.empty() ? fs::path{} : options.From / "shaders";
 
 		const size_t failed = ParallelCountFailures(jobs.size(), [&](const size_t i)
 		                                            {
@@ -269,7 +280,7 @@ namespace
 			std::string spv;
 			// The optimized, non-debug build is what a run asks for by default.
 			return CompileStageFileToSpirvCache(cacheDir, job.source.string(), ShaderStageName(job.source), job.defines,
-			                                    false, kShaderOptDefault, spv); });
+			                                    false, kShaderOptDefault, spv, sharedDir); });
 
 		const uint32_t compiled = g_ShaderResolveStats.dxcCompiles.load();
 		std::cout << "shader stages " << jobs.size() - failed << " ok, " << failed << " failed, " << compiled
@@ -341,6 +352,8 @@ int main(const int argc, char** argv)
 	{
 		options->Out = fs::absolute(options->Out);
 		SetDerivedDataRoot(options->Out);
+		if (!options->From.empty())
+			options->From = fs::absolute(options->From);
 	}
 
 	try
