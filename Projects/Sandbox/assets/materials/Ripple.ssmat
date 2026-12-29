@@ -1,0 +1,14 @@
+{
+  "Type": "SnowstormMaterial",
+  "Version": 3,
+  "Shader": "/Engine/Shaders/DefaultLit.frag.hlsl",
+  "BaseColor": [
+    0.9,
+    0.9,
+    0.9,
+    1.0
+  ],
+  "NormalTexture": "1550000000000000001",
+  "Metallic": 1.0,
+  "Roughness": 0.1
+}
