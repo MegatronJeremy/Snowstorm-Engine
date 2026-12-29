@@ -52,7 +52,7 @@ namespace Snowstorm
 
 		[[nodiscard]] const DDGIPass& GetDDGI() const { return m_DDGIPass; }
 
-		// The shared render-phase vocabulary (FrameContext / CameraPick / GraphResource /
+		// The shared render-phase vocabulary (FrameContext / CameraPick /
 		// ViewportRenderContext / IViewportEffect) now lives in RenderPhaseContext.hpp so collaborators can
 		// name it without depending on RenderSystem.
 
