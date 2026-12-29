@@ -1,5 +1,6 @@
 #include "Snowstorm/Render/ShaderCache.hpp"
 
+#include "Snowstorm/Assets/DerivedData.hpp"
 #include "Snowstorm/Core/EngineCVars.hpp"
 #include "Snowstorm/Core/Log.hpp"
 #include "Snowstorm/Render/ShaderManifestReader.hpp"
@@ -395,11 +396,24 @@ namespace Snowstorm
 			return s_Matches;
 		}
 
+		// `spv` is valid, after copying a valid entry of `sharedDir` over it if it was not. Stamp first, for the
+		// reason CompileIntoUserCache gives.
+		bool CachedOrSharedSpirvIsValid(const fs::path& spv, const fs::path& sharedDir, const uint64_t key)
+		{
+			if (CachedSpirvIsValid(spv, key, false))
+				return true;
+			if (sharedDir.empty())
+				return false;
+			const fs::path shared = sharedDir / spv.filename();
+			return CachedSpirvIsValid(shared, key, false) && CopyFileAtomic(StampPathFor(shared), StampPathFor(spv)) &&
+			       CopyFileAtomic(shared, spv);
+		}
+
 		// The .spv for one stage file (a plain single-`main` HLSL file): cooked store (only with `useStore`),
-		// then `cacheDir`, then dxc. Without the source file only the cooked store can answer.
+		// then `cacheDir`, then `sharedDir`, then dxc. Without the source file only the cooked store can answer.
 		bool ResolveStage(const fs::path& cacheDir, const std::string& sourcePath, const std::string_view stage,
 		                  const std::vector<std::string>& defines, const bool debug, const int optLevel,
-		                  const bool useStore, std::string& outSpv)
+		                  const bool useStore, const fs::path& sharedDir, std::string& outSpv)
 		{
 			// Shader load paths are engine-relative (e.g. "Engine/Shaders/Foo.hlsl"). Resolve against the
 			// engine root (exe-relative) so a moved/packaged exe still finds them; an absolute path (rare)
@@ -440,7 +454,7 @@ namespace Snowstorm
 				return blob;
 			};
 			const auto cached = [&]() -> std::string
-			{ return key && CachedSpirvIsValid(outSpvPath, *key, false) ? outSpvPath.string() : std::string{}; };
+			{ return key && CachedOrSharedSpirvIsValid(outSpvPath, sharedDir, *key) ? outSpvPath.string() : std::string{}; };
 			const auto compile = [&](ShaderOrigin& origin) -> std::string
 			{
 				if (!key)
@@ -458,15 +472,15 @@ namespace Snowstorm
 
 	bool CompileStageFileToSpirvCache(const fs::path& cacheDir, const std::string& sourcePath, const std::string_view stage,
 	                                  const std::vector<std::string>& defines, const bool debug, const int optLevel,
-	                                  std::string& outSpv)
+	                                  std::string& outSpv, const fs::path& sharedDir)
 	{
-		return ResolveStage(cacheDir, sourcePath, stage, defines, debug, optLevel, false, outSpv);
+		return ResolveStage(cacheDir, sourcePath, stage, defines, debug, optLevel, false, sharedDir, outSpv);
 	}
 
 	bool ResolveStageSpirv(const fs::path& cacheDir, const std::string& sourcePath, const std::string_view stage,
 	                       const std::vector<std::string>& defines, const bool debug, const int optLevel,
 	                       std::string& outSpv)
 	{
-		return ResolveStage(cacheDir, sourcePath, stage, defines, debug, optLevel, true, outSpv);
+		return ResolveStage(cacheDir, sourcePath, stage, defines, debug, optLevel, true, {}, outSpv);
 	}
 }

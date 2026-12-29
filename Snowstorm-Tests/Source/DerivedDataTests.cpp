@@ -4,11 +4,16 @@
 #include "Snowstorm/Assets/MeshCache.hpp"
 #include "Snowstorm/Assets/MeshMetaCache.hpp"
 #include "Snowstorm/Assets/SourceHashIndex.hpp"
+#include "Snowstorm/Render/ShaderCache.hpp"
+#include "Snowstorm/Render/ShaderResolve.hpp"
+#include "Snowstorm/Render/SpirvBlobValidation.hpp"
+#include "Snowstorm/Utility/EnginePaths.hpp"
 #include "Snowstorm/Utility/Hash.hpp"
 
 #include <fstream>
 #include <random>
 #include <string>
+#include <vector>
 
 using namespace Snowstorm;
 
@@ -169,4 +174,55 @@ TEST_CASE("Moving the derived data root moves every artifact path", "[ddc]")
 	CHECK(blob.parent_path() == dir.Path / "texture");
 	CHECK(mesh.parent_path() == dir.Path / "mesh");
 	CHECK(DerivedDataRoot() == before);
+}
+
+TEST_CASE("TakeDerivedData fills a miss from another cache root", "[ddc]")
+{
+	const TempDir dir;
+	const auto shared = dir.Path / "shared";
+	std::filesystem::create_directories(shared / "texture");
+	SetDerivedDataRoot(dir.Path / "out");
+	const auto target = DerivedDataPath("texture", 1, ".sstex");
+	const auto absent = DerivedDataPath("texture", 2, ".sstex");
+	WriteText(shared / "texture" / target.filename(), "cooked");
+	WriteText(shared / "texture" / "unreferenced.sstex", "other");
+
+	CHECK_FALSE(TakeDerivedData({}, target));
+	CHECK(TakeDerivedData(shared, target));
+	CHECK_FALSE(TakeDerivedData(shared, absent));
+	WriteText(shared / "texture" / target.filename(), "changed");
+	CHECK_FALSE(TakeDerivedData(shared, target)); // an entry already there is kept
+	SetDerivedDataRoot({});
+
+	std::string text;
+	std::ifstream(target) >> text;
+	CHECK(text == "cooked");
+	CHECK_FALSE(std::filesystem::exists(absent));
+	CHECK_FALSE(std::filesystem::exists(target.parent_path() / "unreferenced.sstex"));
+}
+
+TEST_CASE("A shared cache entry answers a shader stage without dxc", "[ddc][shader]")
+{
+	const TempDir dir;
+	const auto source = dir.Path / "Shared.frag.hlsl";
+	WriteText(source, "float4 main() : SV_Target { return 0; }");
+
+	const uint64_t headers = HashShaderHeaders(GetEngineRoot() / "Engine" / "Shaders" / "Include");
+	const uint64_t key = ComputeShaderKey(ReadShaderText(source), headers, RecipeFor("frag").flagsTag, {}, false,
+	                                      kShaderOptDefault);
+	const std::vector<uint32_t> blob = {kSpirvMagic, 0x00010500u, 0u, 42u, 0u};
+	const std::string bytes(reinterpret_cast<const char*>(blob.data()), blob.size() * sizeof(uint32_t));
+	const std::string name = "Shared.frag_" + ShaderKeyToHex(key) + ".spv";
+	std::filesystem::create_directories(dir.Path / "shared");
+	WriteText(dir.Path / "shared" / name, bytes);
+	WriteText(dir.Path / "shared" / (name + ".key"), SerializeBlobStamp(MakeBlobStamp(key, bytes.data(), bytes.size())));
+
+	const uint32_t compiles = g_ShaderResolveStats.dxcCompiles.load();
+	std::string spv;
+	REQUIRE(CompileStageFileToSpirvCache(dir.Path / "out", source.string(), "frag", {}, false, kShaderOptDefault, spv,
+	                                     dir.Path / "shared"));
+	CHECK(std::filesystem::path(spv) == dir.Path / "out" / name);
+	CHECK(std::filesystem::file_size(spv) == bytes.size());
+	CHECK(std::filesystem::exists(spv + ".key"));
+	CHECK(g_ShaderResolveStats.dxcCompiles.load() == compiles);
 }

@@ -28,4 +28,11 @@ namespace Snowstorm
 	// a partial file and two writers of one entry never share a temp. Writers of one content-addressed
 	// entry produce identical bytes, so a rename that loses to an existing entry still counts as written.
 	bool WriteFileAtomic(const std::filesystem::path& path, const std::function<bool(std::ostream&)>& write);
+
+	// WriteFileAtomic of the bytes of `from`. False when `from` is not a readable file.
+	bool CopyFileAtomic(const std::filesystem::path& from, const std::filesystem::path& to);
+
+	// Fills a missing `target` (a path under DerivedDataRoot()) from the same relative path in another cache
+	// root. True only when it copied.
+	bool TakeDerivedData(const std::filesystem::path& sharedRoot, const std::filesystem::path& target);
 }
