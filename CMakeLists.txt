@@ -43,10 +43,11 @@ add_subdirectory(Snowstorm-Runtime)
 # the layout mirrors the repo rather than flattening it, and it is what retires rule 3 (the baked
 # configure-time path) for a shipped build.
 #
-# Engine/cache IS staged, so a package starts warm rather than cooking on its first launch. Shaders, meshes
-# and textures of each staged project's StartScene are cooked by the stage itself (AssetCook), on top of
-# whatever a previous run warmed. The stage dir stays writable either way, so anything still cold (IBL,
-# assets only other scenes reach) is cooked in place on first run.
+# The package starts warm: AssetCook fills the stage's Engine/cache with the shaders, meshes and textures of
+# each staged project's StartScene, copying what the source tree's Engine/cache already holds instead of
+# recooking it. That cache is never copied wholesale, since it holds whatever any run ever cooked. The stage
+# dir stays writable, so anything cold (IBL, which needs a GPU, and assets only other scenes reach) is cooked
+# in place on first run.
 #
 # CACHE INTERNAL, not a plain set(), because a game consuming this engine via add_subdirectory needs to
 # see it: variables set here live in the engine's directory scope and do not reach the consumer's.
@@ -61,9 +62,6 @@ set(SS_STAGE_STAMP "${SS_STAGE_DIR}/.stamp-engine")
 # CONFIGURE_DEPENDS so adding a shader re-runs the glob instead of silently staging a stale set. The
 # stamp gives the copy a real output for CMake to track: a POST_BUILD copy would only fire when an
 # executable RELINKS, so editing content and rebuilding would stage the old copy.
-# Engine/cache is deliberately NOT in this glob: it changes on every run, so tracking it would make the
-# stamp perpetually out of date. The copy still runs whenever the stamp rebuilds, and a cold entry costs
-# nothing anyway since the stage cooks it in place.
 file(GLOB_RECURSE SS_STAGE_INPUTS CONFIGURE_DEPENDS
     "${SS_ENGINE_SOURCE_DIR}/Engine/Shaders/*"
     "${SS_ENGINE_SOURCE_DIR}/Engine/Fonts/*"
@@ -86,17 +84,6 @@ add_custom_command(
     # a cold shader elsewhere.
     COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
             "${SS_ENGINE_SOURCE_DIR}/Tools/dxc" "${SS_STAGE_DIR}/Tools/dxc"
-    # Only the artifact kinds a RUN consumes. Copying Engine/cache wholesale also staged the RGA gate's
-    # offline shaders-cook, profiler captures and shader-stats dumps: development output with no business
-    # in a package.
-    COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
-            "${SS_ENGINE_SOURCE_DIR}/Engine/cache/shaders" "${SS_STAGE_DIR}/Engine/cache/shaders"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
-            "${SS_ENGINE_SOURCE_DIR}/Engine/cache/mesh" "${SS_STAGE_DIR}/Engine/cache/mesh"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
-            "${SS_ENGINE_SOURCE_DIR}/Engine/cache/texture" "${SS_STAGE_DIR}/Engine/cache/texture"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
-            "${SS_ENGINE_SOURCE_DIR}/Engine/cache/ibl" "${SS_STAGE_DIR}/Engine/cache/ibl"
     COMMAND ${CMAKE_COMMAND} -E touch "${SS_STAGE_STAMP}"
     DEPENDS ${SS_STAGE_INPUTS}
     COMMENT "Staging engine content"
@@ -105,9 +92,6 @@ add_custom_command(
 
 # copy_directory fails on a missing source, and the store exists only after cook-shaders.py --store.
 file(MAKE_DIRECTORY "${SS_ENGINE_SOURCE_DIR}/Engine/cooked/shaders")
-foreach(SS_CACHE_KIND shaders mesh texture ibl)
-    file(MAKE_DIRECTORY "${SS_ENGINE_SOURCE_DIR}/Engine/cache/${SS_CACHE_KIND}")
-endforeach()
 
 add_custom_target(stage-content DEPENDS "${SS_STAGE_STAMP}")
 add_custom_target(stage)
@@ -129,7 +113,7 @@ function(snowstorm_stage_cook SS_PROJECT_NAME SS_SSPROJ_NAME)
         --project "${SS_STAGE_DIR}/Projects/${SS_PROJECT_NAME}/${SS_SSPROJ_NAME}")
 
     add_custom_target(stage-cook-${SS_PROJECT_NAME}
-        COMMAND ${SS_COOK}
+        COMMAND ${SS_COOK} --from "${SS_ENGINE_SOURCE_DIR}/Engine/cache"
         COMMENT "Cooking ${SS_PROJECT_NAME} into the stage"
         VERBATIM
     )
