@@ -44,7 +44,7 @@ The protocol follows BMFR (Koskela et al. 2019): a converged per-frame reference
 | motionPenalty | The moving frame against a static capture at the same recorded pose. A lag measure | reported with baseline |
 | ColorVideoVDP, in JOD (higher better) | Spatio-temporal perceived quality, per probe pair | no |
 
-Source: committed baselines `Scripts/quality-motion-baseline/amd-radeon-rx-9070-xt/` (commit dc8ec1f, 2026-08-25), RX 9070 XT, not re-run for this page.
+Source: committed baselines `Scripts/quality-motion-baseline/amd-radeon-rx-9070-xt/` (commit dc8ec1f, 2026-08-25), RX 9070 XT, not re-run for this page. They predate the #645 capture fix, so each frame N+1 was scored against the reference for N (see [Limits](#limits)).
 
 | Technique | FLIP | tFLIP | motionPenalty | JOD |
 | --- | --- | --- | --- | --- |
@@ -91,6 +91,7 @@ FLIP and PSNR compare display-space images. The means and block errors come from
 - The motion `static` probe does not read zero, because the props keep rotating while the control freezes the world. Treat its penalty as the noise floor.
 - Both gates need a real GPU and run locally, not in CI. Absolute motionPenalty values changed by roughly 4 to 10 times when the capture protocol cleared temporal history on entering steady state (60d154d). Never compare numbers across that boundary.
 - The motion baselines exist for the 9070 XT only.
+- Every motion-gate number on this page was captured before 9cfb0fed (#645), when the capture labelled the image of route frame N+1 as N. All motion metrics include that one-frame misregistration, and how much it moves them is unmeasured. The static gate is unaffected.
 - The reference is unbiased but finite: after enough accumulation frames it is converged for these scenes, not exact. `--ref-frames` sets it, and `--fresh-ref` is needed after a change that could move the reference itself.
 - `render.pathtrace.emissivenee` (off by default) has no committed baseline, its frame cost is unmeasured, and its on/off agreement has a local exception ([Emissive NEE](#emissive-nee)).
 - `render.pathtrace.validreflection` (off by default) bends the specular shading normal so that the mirror reflection stays above the geometric surface at grazing glossy edges. With a warm shader cache it does not brighten the mean. No image shows its effect on a grazing glossy surface, and its frame cost is unmeasured.
