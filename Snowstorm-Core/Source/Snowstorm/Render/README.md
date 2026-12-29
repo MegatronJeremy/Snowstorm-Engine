@@ -156,7 +156,8 @@ build time. A controller system that writes `SetPerInstanceCustomData` per frame
 `Blend` is opaque in the material's shader layouts (RT acceleration structure, path tracer) and is told apart
 only on the CPU, by pipeline.
 
-`render.transparent` (default off, #82) draws `Blend` materials in a sorted pass. Off, `Blend` renders as opaque as before.
+`render.transparent` (default on, #82) draws `Blend` materials in a sorted pass. Off, `Blend` renders as opaque. Either way
+RT shadows, reflections, GI and the path tracer see glass as opaque.
 On, `MaterialInstance::IsSortedTransparent` (CVar on, Blend, blend pipeline built) routes an instance through
 `RendererService::DrawMeshTransparent` instead of a batch, and the camera depth prepass, DepthNormal and velocity passes skip it.
 The prepass skip is required for correctness: glass depth there would reject everything behind it in the forward
@@ -179,8 +180,8 @@ opaque, so keep `Blend` out of scenes with committed quality baselines.
 
 **`AlphaBlend.world` is the testbed for the transparent pass.** Three overlapping half-alpha panes at distinct depths
 (red near, green mid, blue far) in front of an opaque cube, a low-alpha blend cube, and a `Mask` pane (`Sponza_mat0`) with a
-blend pane in front and one behind it. Run it with `--render.transparent`: every pane tints the ones behind it in depth order.
-Without the flag the panes are solid and occlude. Alpha mode is an asset property, not an override, so the scene adds one
+blend pane in front and one behind it. Every pane tints the ones behind it in depth order.
+With `SS_RENDER_TRANSPARENT=0` the panes are solid and occlude. Alpha mode is an asset property, not an override, so the scene adds one
 material, `materials/AlphaBlend.ssmat` (`"AlphaMode": "Blend"`), and varies colour and alpha per entity through
 `BaseColor` overrides. It has no baselines. It renders correctly ordered on an RX 9060 XT ([images](../../../../docs/showcase/sorted-transparency.md#testbed-alphablendworld)). Its frame cost is not measured.
 

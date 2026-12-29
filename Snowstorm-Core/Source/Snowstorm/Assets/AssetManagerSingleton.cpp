@@ -339,8 +339,8 @@ namespace Snowstorm
 			if (aiMat->Get(AI_MATKEY_COLOR_EMISSIVE, emissive) == AI_SUCCESS)
 				matAsset.EmissiveColor = glm::vec3(emissive.r, emissive.g, emissive.b);
 
-			// glTF alpha mode: MASK -> alpha-cutout (opaque-pass discard below cutoff). BLEND is recorded
-			// but renders as opaque until the sorted transparent pass lands (#82). OPAQUE / absent -> Opaque.
+			// glTF alpha mode: MASK -> alpha-cutout (opaque-pass discard below cutoff). BLEND ->
+			// sorted transparent pass. OPAQUE / absent -> Opaque.
 			aiString alphaMode;
 			const std::string_view mode = aiMat->Get(AI_MATKEY_GLTF_ALPHAMODE, alphaMode) == AI_SUCCESS ? alphaMode.C_Str() : "";
 			if (mode == "MASK")

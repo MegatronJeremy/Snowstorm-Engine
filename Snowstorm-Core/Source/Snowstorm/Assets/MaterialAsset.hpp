@@ -71,8 +71,8 @@ namespace Snowstorm
 		float Roughness = 1.0f;
 		glm::vec3 EmissiveColor = glm::vec3(0.0f);
 
-		// glTF alphaMode. Mask discards albedo texels with alpha < AlphaCutoff in the opaque pass. Blend is
-		// recorded but still rendered as opaque until the transparent pass lands (#82).
+		// glTF alphaMode. Mask discards albedo texels with alpha < AlphaCutoff in the opaque pass. Blend draws
+		// in the sorted transparent pass.
 		AlphaMode Alpha = AlphaMode::Opaque;
 		float AlphaCutoff = 0.5f; // glTF default
 
