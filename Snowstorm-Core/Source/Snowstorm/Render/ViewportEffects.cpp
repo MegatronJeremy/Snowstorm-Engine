@@ -1887,9 +1887,11 @@ namespace Snowstorm
 							reads.push_back({prevNeural->GetTexture(), RenderGraph::AccessState::Sampled});
 						}
 					}
+					const Ref<TextureView> outputView = m_NeuralPass.OutputView(fc.FrameIndex);
 					fc.Graph.AddPass({.Name = "NeuralUpscale",
 					                  .IsCompute = true,
 					                  .Reads = std::move(reads),
+					                  .Writes = {{outputView->GetTexture(), RenderGraph::AccessState::Storage}},
 					                  .Execute = [this, &fc, lowResView, upW, upH, prevNeural, velViewNeural, neuralHistValid, temporal](CommandContext& c)
 					                  {
 						                  // The forward pass left the low-res Target in SHADER_READ_ONLY; the graph now
@@ -1899,7 +1901,7 @@ namespace Snowstorm
 						                  m_NeuralPass.Infer(cref, fc.FrameIndex, lowResView, upW, upH,
 						                                     temporal ? prevNeural : nullptr, velViewNeural, neuralHistValid);
 					                  }});
-					v.SceneColor.View = m_NeuralPass.OutputView(fc.FrameIndex);
+					v.SceneColor.View = outputView;
 				}
 				else
 				{
@@ -2064,7 +2066,7 @@ namespace Snowstorm
 			[[nodiscard]] const char* Name() const override { return "AutoExposure"; }
 			[[nodiscard]] bool ShouldRun(const ViewportRenderContext& v) const override
 			{
-				return v.TonemapTarget != nullptr && v.SceneColor.Texture && CVars::AutoExposureActive();
+				return v.TonemapTarget != nullptr && v.SceneColor.View && CVars::AutoExposureActive();
 			}
 
 			void OnSceneCut() override
@@ -2081,8 +2083,10 @@ namespace Snowstorm
 				State& st = m_State[v.ViewportEntity];
 				const Ref<TextureView> exposure = st.Pass.ExposureView();
 				const Ref<TextureView> sceneColor = v.SceneColor.View;
-				const uint32_t w = v.SceneColor.Texture->GetWidth();
-				const uint32_t h = v.SceneColor.Texture->GetHeight();
+				// From the view: TAA and the upscaler republish SceneColor.View only, so SceneColor.Texture is stale.
+				const Ref<Texture> sceneTexture = sceneColor->GetTexture();
+				const uint32_t w = sceneTexture->GetWidth();
+				const uint32_t h = sceneTexture->GetHeight();
 				const AutoExposurePass::Settings settings{.LowFraction = CVars::ExposureAutoLowPercent.Get() / 100.0f,
 				                                          .HighFraction = CVars::ExposureAutoHighPercent.Get() / 100.0f,
 				                                          .MinLog2 = CVars::ExposureAutoMinEv.Get(),
@@ -2097,7 +2101,7 @@ namespace Snowstorm
 
 				fc.Graph.AddPass({.Name = "AutoExposure" + v.Suffix,
 				                  .IsCompute = true,
-				                  .Reads = {{v.SceneColor.Texture, RenderGraph::AccessState::Sampled}},
+				                  .Reads = {{sceneTexture, RenderGraph::AccessState::Sampled}},
 				                  .Writes = {{exposure->GetTexture(), RenderGraph::AccessState::Storage}},
 				                  .Execute = [&st, &fc, sceneColor, w, h, settings, reset](CommandContext& c)
 				                  {
