@@ -166,14 +166,16 @@ float4 main(FullscreenVSOut input) : SV_Target
 	// consistently. Depth rides velocity .z (NDC, perspectiveRH_ZO: smaller = nearer). Interior/flat pixels
 	// pick the centre (offset 0) so nothing changes there. The disocclusion test below still uses THIS pixel's
 	// own depth (depthCurr) — only the reprojection VECTOR is dilated.
+	// Depth 0 is the velocity target's clear value (sky draws nothing), so it ranks behind all geometry: it
+	// never lends its zero velocity, and a sky pixel on a silhouette takes the geometry's.
 	int2 closestOffset = int2(0, 0);
-	float closestDepth = depthCurr;
+	float closestDepth = depthCurr > 0.0 ? depthCurr : 2.0; // above any NDC depth, fp16-rounded 1.0 included
 	[unroll] for (int vy = -1; vy <= 1; ++vy)
 	{
 		[unroll] for (int vx = -1; vx <= 1; ++vx)
 		{
 			const float d = VelocityTex.Load(int3(texel + int2(vx, vy), 0)).z;
-			if (d < closestDepth)
+			if (d > 0.0 && d < closestDepth)
 			{
 				closestDepth = d;
 				closestOffset = int2(vx, vy);
