@@ -28,6 +28,23 @@ TEST_CASE("PlayInputRouting: Escape or Shift+F1 releases without stopping", "[in
 	}
 }
 
+TEST_CASE("PlayInputRouting: releasing capture by Escape or Shift+F1 unlocks the cursor without a click", "[input]")
+{
+	for (const PlayInputEvents ev : {PlayInputEvents{.Escape = true}, PlayInputEvents{.ReleaseChord = true}})
+	{
+		const bool captured = StepPlayInput(true, true, ev).Captured;
+		REQUIRE(CaptureCursorLock(true, captured) == false);
+		REQUIRE_FALSE(CaptureCursorLock(captured, StepPlayInput(true, captured, {}).Captured).has_value());
+	}
+}
+
+TEST_CASE("PlayInputRouting: capture locks the cursor every frame and is silent without capture", "[input]")
+{
+	REQUIRE(CaptureCursorLock(false, true) == true);
+	REQUIRE(CaptureCursorLock(true, true) == true);
+	REQUIRE_FALSE(CaptureCursorLock(false, false).has_value());
+}
+
 TEST_CASE("PlayInputRouting: released session stops on Escape and recaptures on a viewport click", "[input]")
 {
 	const PlayInputStep stop = StepPlayInput(true, false, {.Escape = true});
