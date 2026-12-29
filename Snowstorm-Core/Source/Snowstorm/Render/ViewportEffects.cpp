@@ -163,11 +163,8 @@ namespace Snowstorm
 				st.Samples = accum.NextSamples;
 
 				// Publish the accumulated HDR buffer as THE scene color; the LDR chain tonemaps it (the tonemap
-				// declares it as a Sampled read, so the graph inserts the Storage -> Sampled barrier). Target is
-				// null (a compute output, like the neural upscaler's).
-				v.SceneColor.Target = nullptr;
-				v.SceneColor.View = accumView;
-				v.SceneColor.Texture = accumView->GetTexture();
+				// declares it as a Sampled read, so the graph inserts the Storage -> Sampled barrier).
+				v.SceneColor = accumView;
 			}
 
 		private:
@@ -1780,11 +1777,9 @@ namespace Snowstorm
 				                       /*forceRasterShadow*/ false, giIndex, aoIndex, reflIndex, reflTexture, shadowIndex, shadowSpecIndex);
 				// Publish the HDR scene color for the downstream chain (upscale/TAA/tonemap). Under MSAA this is
 				// the resolved single-sample image (GetSampleableColorView), never the multisampled attachment.
-				v.SceneColor.Target = v.RT.Target;
 				if (const Ref<TextureView> sampleable = v.RT.Target->GetSampleableColorView(0))
 				{
-					v.SceneColor.View = sampleable;
-					v.SceneColor.Texture = sampleable->GetTexture();
+					v.SceneColor = sampleable;
 				}
 			}
 
@@ -1888,11 +1883,12 @@ namespace Snowstorm
 							reads.push_back({prevNeural->GetTexture(), RenderGraph::AccessState::Sampled});
 						}
 					}
-					const Ref<TextureView> outputView = m_NeuralPass.OutputView(fc.FrameIndex);
+					const Ref<TextureView> neuralOut = m_NeuralPass.OutputView(fc.FrameIndex);
 					fc.Graph.AddPass({.Name = "NeuralUpscale",
 					                  .IsCompute = true,
 					                  .Reads = std::move(reads),
-					                  .Writes = {{outputView->GetTexture(), RenderGraph::AccessState::Storage}},
+					                  // Gives the consumers of the output their dependency edge under render.graph.reorder.
+					                  .Writes = {{neuralOut->GetTexture(), RenderGraph::AccessState::Storage}},
 					                  .Execute = [this, &fc, lowResView, upW, upH, prevNeural, velViewNeural, neuralHistValid, temporal](CommandContext& c)
 					                  {
 						                  // The forward pass left the low-res Target in SHADER_READ_ONLY; the graph now
@@ -1902,7 +1898,7 @@ namespace Snowstorm
 						                  m_NeuralPass.Infer(cref, fc.FrameIndex, lowResView, upW, upH,
 						                                     temporal ? prevNeural : nullptr, velViewNeural, neuralHistValid);
 					                  }});
-					v.SceneColor.View = outputView;
+					v.SceneColor = neuralOut;
 				}
 				else
 				{
@@ -1913,7 +1909,7 @@ namespace Snowstorm
 					                  {
 						                  m_BilinearPass.Draw(BorrowContext(c), fc.FrameIndex, lowResView, upFmt);
 					                  }});
-					v.SceneColor.View = upView;
+					v.SceneColor = upView;
 				}
 			}
 
@@ -1971,7 +1967,7 @@ namespace Snowstorm
 					return;
 				}
 
-				const Ref<TextureView> currentView = v.SceneColor.View;
+				const Ref<TextureView> currentView = v.SceneColor;
 				const Ref<TextureView> prevHistView = prevHistory->GetDesc().ColorAttachments[0].View;
 				const Ref<TextureView> velView = vpRT.VelocityTarget->GetDesc().ColorAttachments[0].View;
 				const Ref<TextureView> curHistView = curHistory->GetDesc().ColorAttachments[0].View;
@@ -2004,7 +2000,7 @@ namespace Snowstorm
 				                  }});
 
 				// Tonemap now reads the resolved history slot instead of the raw scene color.
-				v.SceneColor.View = curHistView;
+				v.SceneColor = curHistView;
 			}
 
 		private:
@@ -2034,7 +2030,7 @@ namespace Snowstorm
 
 			[[nodiscard]] bool ShouldRun(const ViewportRenderContext& v) const override
 			{
-				return (CVars::ReflectionsSSRActive() || CVars::GiSSGIActive()) && v.SceneColor.View && v.SceneColor.Texture &&
+				return (CVars::ReflectionsSSRActive() || CVars::GiSSGIActive()) && v.SceneColor &&
 				       v.RT.PrevSceneColorTarget && !v.RT.PrevSceneColorTarget->GetDesc().ColorAttachments.empty();
 			}
 
@@ -2042,8 +2038,8 @@ namespace Snowstorm
 			{
 				FrameContext& fc = v.Frame;
 				const Ref<RenderTarget>& dst = v.RT.PrevSceneColorTarget;
-				const Ref<TextureView> srcView = v.SceneColor.View;
-				const Ref<Texture> srcTex = v.SceneColor.Texture;
+				const Ref<TextureView> srcView = v.SceneColor;
+				const Ref<Texture> srcTex = srcView->GetTexture();
 				const PixelFormat dstFmt = dst->GetDesc().ColorAttachments[0].View->GetTexture()->GetDesc().Format;
 
 				fc.Graph.AddPass({.Name = "PrevColorSnapshot" + v.Suffix,
@@ -2067,7 +2063,7 @@ namespace Snowstorm
 			[[nodiscard]] const char* Name() const override { return "AutoExposure"; }
 			[[nodiscard]] bool ShouldRun(const ViewportRenderContext& v) const override
 			{
-				return v.TonemapTarget != nullptr && v.SceneColor.View && CVars::AutoExposureActive();
+				return v.TonemapTarget != nullptr && v.SceneColor && CVars::AutoExposureActive();
 			}
 
 			void OnSceneCut() override
@@ -2083,8 +2079,7 @@ namespace Snowstorm
 				FrameContext& fc = v.Frame;
 				State& st = m_State[v.ViewportEntity];
 				const Ref<TextureView> exposure = st.Pass.ExposureView();
-				const Ref<TextureView> sceneColor = v.SceneColor.View;
-				// From the view: TAA and the upscaler republish SceneColor.View only, so SceneColor.Texture is stale.
+				const Ref<TextureView> sceneColor = v.SceneColor;
 				const Ref<Texture> sceneTexture = sceneColor->GetTexture();
 				const uint32_t w = sceneTexture->GetWidth();
 				const uint32_t h = sceneTexture->GetHeight();
@@ -2169,7 +2164,7 @@ namespace Snowstorm
 
 				// SceneColor now reflects the post-upscale, post-TAA image (TemporalEffect republished it when TAA
 				// is on). Tonemap is the shared builder (CompareEffect reuses it for the ground-truth present).
-				m_Owner.AddTonemapPass(fc, v.SceneColor.View, v.TonemapTarget, "PostProcess" + v.Suffix, v.PrimaryTonemap, v.Exposure,
+				m_Owner.AddTonemapPass(fc, v.SceneColor, v.TonemapTarget, "PostProcess" + v.Suffix, v.PrimaryTonemap, v.Exposure,
 				                       v.DebugRead);
 
 				const glm::vec2 rcpFrame = {1.0f / static_cast<float>(v.UpWidth), 1.0f / static_cast<float>(v.UpHeight)};
@@ -2484,12 +2479,12 @@ namespace Snowstorm
 						SS_CORE_INFO("Quality capture: Canvas2D viewport has no linear scene colour; _hdr.npy is skipped.");
 					}
 				}
-				else if (v.SceneColor.View && v.SceneColor.Texture &&
-				         QualityCaptureFormat::HdrDType(v.SceneColor.Texture->GetDesc().Format))
+				else if (v.SceneColor &&
+				         QualityCaptureFormat::HdrDType(v.SceneColor->GetTexture()->GetDesc().Format))
 				{
-					const Ref<Texture>& srcTex = v.SceneColor.Texture;
+					const Ref<TextureView> srcView = v.SceneColor;
+					const Ref<Texture>& srcTex = srcView->GetTexture();
 					const TextureDesc& sd = srcTex->GetDesc();
-					const Ref<TextureView> srcView = v.SceneColor.View;
 					if (!m_HdrTarget || m_HdrTarget->GetDesc().Width != sd.Width || m_HdrTarget->GetDesc().Height != sd.Height ||
 					    m_HdrTarget->GetDesc().ColorAttachments[0].View->GetTexture()->GetDesc().Format != sd.Format)
 					{

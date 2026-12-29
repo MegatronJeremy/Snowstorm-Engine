@@ -66,16 +66,6 @@ namespace Snowstorm
 		const CameraVisibilityComponent* Visibility = nullptr;
 	};
 
-	// One texture as it flows through the per-viewport effect chain, bundling the three handles every pass
-	// spells out from a target: the sample View, its backing Texture (for RenderGraph reads), and the
-	// Target it lives in (null for a compute output like the neural upscaler).
-	struct GraphResource
-	{
-		Ref<TextureView> View;
-		Ref<Texture> Texture;
-		Ref<RenderTarget> Target;
-	};
-
 	// Per-viewport scratch threaded through the effect chain: what every effect reads (frame handles, the
 	// viewport's targets, the camera, the pass-name suffix, whether we're in compare mode) plus the one
 	// resource that MOVES down the chain (SceneColor, republished by upscale/TAA). Lives on the stack for
@@ -91,8 +81,9 @@ namespace Snowstorm
 		bool Comparing = false;
 
 		// The current scene color as it flows forward -> upscale -> TAA -> tonemap. Each effect reads this
-		// and (if it produces a new image) republishes it.
-		GraphResource SceneColor;
+		// and (if it produces a new image) republishes it. Only the view is stored: an effect takes the texture
+		// from it, so a graph read and the image sampled cannot differ.
+		Ref<TextureView> SceneColor;
 
 		// The motion-vector target's color view, published by VelocityEffect when it runs (null otherwise).
 		// The temporal / neural-temporal / motion-vector-debug stages read it. Aux input, not the moving
