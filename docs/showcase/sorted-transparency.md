@@ -1,8 +1,8 @@
-# Sorted transparency (experimental)
+# Sorted transparency
 
 *Adapted from [Vuk Đorđević's master's thesis (ETF Belgrade, 2026)](https://github.com/MegatronJeremy/RG2/tree/master/master-rad/teza), updated to the engine as it is now.*
 
-**Experimental and off by default.** `render.transparent` defaults to false (#82). Off, `Blend` materials render as opaque. It renders on a GPU ([images below](#testbed-alphablendworld)). Its frame cost is not measured.
+**On by default.** `render.transparent` defaults to true (#82). Off, `Blend` materials render as opaque. RT shadows, reflections, GI and the path tracer see glass as opaque either way ([Limits](#limits)). It renders on a GPU ([images below](#testbed-alphablendworld)). Its frame cost is not measured.
 
 ## Alpha modes
 
@@ -26,7 +26,7 @@ With `render.transparent` on, an instance whose material is `Blend` and has a bu
 
 | CVar | Default | Effect |
 | --- | --- | --- |
-| `render.transparent` | off | Sorted Blend pass. Off draws Blend as opaque |
+| `render.transparent` | on | Sorted Blend pass. Off draws Blend as opaque |
 
 `--list-cvars` is the authority if this table drifts.
 
@@ -35,16 +35,16 @@ With `render.transparent` on, an instance whose material is `Blend` and has a bu
 `Projects/Sandbox/assets/scenes/AlphaBlend.world` holds three overlapping half-alpha panes at distinct depths (red near, green mid, blue far) in front of an opaque cube, a low-alpha blend cube, and a `Mask` pane (`Sponza_mat0`) with a blend pane in front and one behind it. Alpha mode is an asset property, so the scene adds one material, `materials/AlphaBlend.ssmat` (`"AlphaMode": "Blend"`), and varies colour and alpha per entity through `BaseColor` overrides.
 
 ```
-Snowstorm-Runtime --startup.scene=Projects/Sandbox/assets/scenes/AlphaBlend.world --render.transparent
+Snowstorm-Runtime --startup.scene=Projects/Sandbox/assets/scenes/AlphaBlend.world
 ```
 
 | `render.transparent` off | on |
 | --- | --- |
 | ![Blend materials drawn solid: each pane hides what is behind it](images/transparency_off.png) | ![Panes and cube are translucent and tint what is behind them, near over far](images/transparency_on.png) |
 
-RX 9060 XT, commit 42aa0b5c, 2026-12-28, headless Debug, 1024x576. Off, every `Blend` material is solid. On, the panes and the cube show what is behind them, the red, green and blue overlap follows near-to-far order, and the `Mask` pane keeps its cutout between its two blend panes. On differs from off by FLIP 0.110, PSNR 23.52 dB and 20.7% of pixels, which measures how much the flag changes and not quality. A soft tinted patch at the base of the yellow backdrop, inside the red and green overlap, is unexplained. The off image hides that spot.
+RX 9060 XT, commit 57a5357d, 2026-12-29, headless Debug, 1024x576. Off, every `Blend` material is solid. On, the panes and the cube show what is behind them, the red, green and blue overlap follows near-to-far order, and the `Mask` pane keeps its cutout between its two blend panes. On differs from off by FLIP 0.106, PSNR 23.59 dB and 20.8% of pixels, which measures how much the flag changes and not quality. A soft tinted patch at the base of the yellow backdrop, inside the red and green overlap, is unexplained. The off image hides that spot.
 
-The shadows in these images are solid because the commit predates the `Blend` shadow cutout ([Limits](#limits)). No capture of the cutout exists.
+The shadows show the cutout rule. The cube (alpha 0.25) casts a solid shadow with the flag off and none with it on. The panes (alpha 0.5, not below the cutoff) cast solid shadows in both.
 
 ## Limits
 
