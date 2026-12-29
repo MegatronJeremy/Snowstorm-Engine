@@ -9,6 +9,7 @@
 #include "Snowstorm/Project/Project.hpp"
 #include "Snowstorm/Project/ProjectSerializer.hpp"
 #include "Snowstorm/Systems/CoreSystems.hpp"
+#include "Snowstorm/Systems/ViewportResizeRule.hpp"
 #include "Snowstorm/World/Entity.hpp"
 #include "Snowstorm/World/SceneSerializer.hpp"
 #include "Snowstorm/World/World.hpp"
@@ -59,6 +60,14 @@ namespace Snowstorm
 			}
 #endif
 			Application::Get().Close();
+		}
+
+		// The window size, or render.resolution when forced. The present pass scales it to the window.
+		ViewportResizeRule::Resolved RuntimeViewportSize()
+		{
+			const auto& window = Application::Get().GetWindow();
+			return ViewportResizeRule::ResolveSize(false, {}, {window.GetWidth(), window.GetHeight()},
+			                                       CVars::ResolutionWidth.Get(), CVars::ResolutionHeight.Get());
 		}
 	}
 
@@ -176,23 +185,18 @@ namespace Snowstorm
 		ConfigureSceneCamera(viewportId);
 
 		// The scene renders into an offscreen RenderTarget; with no ImGui backend, RenderSystem's
-		// PresentPass blits the primary viewport onto the swapchain (#4); OnUpdate keeps the viewport at the
-		// window size.
+		// PresentPass blits the primary viewport onto the swapchain (#4); OnUpdate keeps the viewport at
+		// RuntimeViewportSize.
 	}
 
 	UUID GameLayer::CreateRuntimeViewport() const
 	{
-		const auto& window = Application::Get().GetWindow();
-		const auto w = static_cast<float>(window.GetWidth());
-		const auto h = static_cast<float>(window.GetHeight());
-
 		// Viewport (offscreen render target the camera draws into). RuntimeInitSystem builds/rebuilds the
 		// GPU RenderTarget for any ViewportComponent, so we only supply the size here.
 		auto viewport = m_World->CreateEntity("Runtime Viewport");
-		uint32_t vw = static_cast<uint32_t>(w);
-		uint32_t vh = static_cast<uint32_t>(h);
-		CVars::ApplyForcedResolution(vw, vh);
-		viewport.AddComponent<ViewportComponent>(glm::vec2{static_cast<float>(vw), static_cast<float>(vh)});
+		const auto size = RuntimeViewportSize().Size;
+		SS_CORE_INFO("Runtime: render resolution {}x{}.", size.W, size.H);
+		viewport.AddComponent<ViewportComponent>(glm::vec2{static_cast<float>(size.W), static_cast<float>(size.H)});
 		return viewport.GetComponent<IDComponent>().Id;
 	}
 
@@ -264,16 +268,15 @@ namespace Snowstorm
 	{
 		// RuntimeInitSystem rebuilds the render target when the viewport size changes (#146). A minimized
 		// window reports 0x0; keep the last size so the target is not rebuilt at nothing.
-		const auto& window = Application::Get().GetWindow();
-		const glm::vec2 windowSize{static_cast<float>(window.GetWidth()), static_cast<float>(window.GetHeight())};
-		if (windowSize.x > 0.0f && windowSize.y > 0.0f)
+		if (const auto resolved = RuntimeViewportSize(); resolved.Valid)
 		{
+			const glm::vec2 size{static_cast<float>(resolved.Size.W), static_cast<float>(resolved.Size.H)};
 			auto& reg = m_World->GetRegistry();
 			for (const entt::entity e : reg.view<ViewportComponent>())
 			{
-				if (reg.Read<ViewportComponent>(e).Size != windowSize)
+				if (reg.Read<ViewportComponent>(e).Size != size)
 				{
-					reg.Write<ViewportComponent>(e).Size = windowSize;
+					reg.Write<ViewportComponent>(e).Size = size;
 				}
 			}
 		}
