@@ -274,3 +274,23 @@ TEST_CASE("An emissive sprite carries its map and intensity to the instance", "[
 	CHECK(instances[2].Flags == (kSpriteFlagLit | kSpriteFlagEmissive));
 	CHECK(instances[3].Flags == 0u);
 }
+
+TEST_CASE("Only emitting and occluder sprites write radiance", "[Sprite]")
+{
+	SpriteDraw plain;
+	SpriteDraw wall;
+	wall.Occluder = true;
+	SpriteDraw lava;
+	lava.Emissive = true;
+	lava.EmissiveIntensity = 1.0f;
+	SpriteDraw cold = lava;
+	cold.EmissiveIntensity = 0.0f;
+
+	CHECK_FALSE(SpriteWritesRadiance(plain));
+	CHECK(SpriteWritesRadiance(wall));
+	CHECK(SpriteWritesRadiance(lava));
+	CHECK_FALSE(SpriteWritesRadiance(cold));
+
+	std::vector<SpriteDraw> draws{wall};
+	CHECK(BuildSpriteInstances(draws)[0].Flags == kSpriteFlagOccluder);
+}

@@ -501,6 +501,9 @@ namespace Snowstorm::CVars
 	extern CVar<int> LightClusterMaxPerCluster;
 	extern CVar<float> Lights2DScale;
 	extern CVar<int> Lights2DMax;
+	extern CVar<bool> Lights2DGI;
+	extern CVar<int> Lights2DGIRays;
+	extern CVar<float> Lights2DGIIntensity;
 
 	// Per-frame sun cascade fit (#58 PR 2). Computes matrices only; no pass or shader reads them yet.
 	extern CVar<bool> ShadowCascadeFit;

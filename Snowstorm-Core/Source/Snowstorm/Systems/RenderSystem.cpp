@@ -735,16 +735,9 @@ namespace Snowstorm
 		}
 	}
 
-	void RenderSystem::RenderCanvas2D(FrameContext& fc, const CameraPick& cam, const RenderTargetComponent& vpRT,
-	                                  const std::string& passSuffix)
+	std::vector<SpriteDraw> RenderSystem::GatherSprites(FrameContext& fc, const glm::mat4& viewProjection)
 	{
-		if (!vpRT.PresentTarget || vpRT.PresentTarget->GetDesc().ColorAttachments.empty())
-		{
-			return;
-		}
-
 		std::vector<SpriteDraw> draws;
-		bool anyLit = false;
 		for (const auto e : View<const TransformComponent, const SpriteComponent>())
 		{
 			const auto& sprite = fc.Reg.Read<SpriteComponent>(e);
@@ -763,10 +756,11 @@ namespace Snowstorm
 			d.FlipY = sprite.FlipY;
 			d.Linear = sprite.Filter == SpriteFilter::Linear;
 			d.Lit = sprite.Lit;
+			d.Occluder = sprite.Occluder;
 			d.Layer = sprite.Layer;
 			d.Order = sprite.Order;
 			d.Sequence = static_cast<uint32_t>(entt::to_integral(e));
-			if (!SpriteIntersectsView(d, cam.Rt->ViewProjection))
+			if (!SpriteIntersectsView(d, viewProjection))
 			{
 				continue;
 			}
@@ -777,10 +771,22 @@ namespace Snowstorm
 				d.EmissiveIndex = sprite.EmissiveView->GetGlobalBindlessIndex();
 				d.EmissiveIntensity = sprite.EmissiveIntensity;
 			}
-			anyLit = anyLit || d.Lit;
 			draws.push_back(d);
 		}
+		return draws;
+	}
 
+	void RenderSystem::RenderCanvas2D(FrameContext& fc, const CameraPick& cam, const RenderTargetComponent& vpRT,
+	                                  const std::string& passSuffix)
+	{
+		if (!vpRT.PresentTarget || vpRT.PresentTarget->GetDesc().ColorAttachments.empty())
+		{
+			return;
+		}
+
+		std::vector<SpriteDraw> draws = GatherSprites(fc, cam.Rt->ViewProjection);
+		const bool anyLit = std::ranges::any_of(draws, [](const SpriteDraw& d)
+		                                        { return d.Lit; });
 		const uint64_t frameCounter = fc.Renderer.GetFrameCounter();
 		const SpritePass::Batch batch = m_SpritePass.Stage(frameCounter, BuildSpriteInstances(draws));
 
@@ -815,7 +821,7 @@ namespace Snowstorm
 		std::vector<RenderGraph::ResourceAccess> reads;
 		if (anyLit)
 		{
-			const Ref<Texture> buffer = AddLights2D(fc, viewProjection, passSuffix, desc.Width, desc.Height);
+			const Ref<Texture> buffer = AddLights2D(fc, viewProjection, passSuffix, desc.Width, desc.Height, draws);
 			lights.TextureIndex = m_Light2DPass.GetBindlessIndex(passSuffix);
 			lights.InvTargetSize = 1.0f / glm::vec2(desc.Width, desc.Height);
 			reads.push_back({buffer, RenderGraph::AccessState::Sampled});
@@ -855,7 +861,8 @@ namespace Snowstorm
 	}
 
 	Ref<Texture> RenderSystem::AddLights2D(FrameContext& fc, const glm::mat4& viewProjection, const std::string& passSuffix,
-	                                       const uint32_t width, const uint32_t height)
+	                                       const uint32_t width, const uint32_t height,
+	                                       const std::vector<SpriteDraw>& draws)
 	{
 		std::vector<Light2DDraw> lights;
 		for (const auto e : View<const TransformComponent, const Light2DComponent>())
@@ -881,8 +888,23 @@ namespace Snowstorm
 		}
 
 		const float scale = CVars::Lights2DScale.Get();
-		return m_Light2DPass.AddToGraph(fc.Graph, passSuffix, fc.FrameIndex, fc.Renderer.GetFrameCounter(), viewProjection,
-		                                frame, Light2DBufferExtent(width, scale), Light2DBufferExtent(height, scale));
+		const uint64_t frameCounter = fc.Renderer.GetFrameCounter();
+		const Ref<Texture> buffer =
+		    m_Light2DPass.AddToGraph(fc.Graph, passSuffix, fc.FrameIndex, frameCounter, viewProjection, frame,
+		                             Light2DBufferExtent(width, scale), Light2DBufferExtent(height, scale));
+
+		if (CVars::Lights2DGI.Get())
+		{
+			std::vector<SpriteDraw> radiance;
+			std::ranges::copy_if(draws, std::back_inserter(radiance), SpriteWritesRadiance);
+			const Light2DGIPass::Settings settings{
+			    .Rays = static_cast<uint32_t>(std::clamp(CVars::Lights2DGIRays.Get(), 4, 128)),
+			    .Intensity = std::max(CVars::Lights2DGIIntensity.Get(), 0.0f)};
+			m_Light2DGIPass.AddToGraph(fc.Graph, passSuffix, m_SpritePass,
+			                           m_SpritePass.Stage(frameCounter, BuildSpriteInstances(radiance)), fc.FrameIndex,
+			                           frameCounter, viewProjection, m_Light2DPass.GetBuffer(passSuffix), settings);
+		}
+		return buffer;
 	}
 
 	void RenderSystem::DrawVisibleMeshes(FrameContext& fc, const CameraPick& cam,
