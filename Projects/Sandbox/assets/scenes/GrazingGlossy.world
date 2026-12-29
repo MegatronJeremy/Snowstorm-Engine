@@ -1,0 +1,203 @@
+{
+  "Entities": [
+    {
+      "Components": {
+        "Snowstorm::EnvironmentComponent": {
+          "Background": "ProceduralSky",
+          "GroundColor": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "SkyHorizonColor": [
+            1.0,
+            0.82,
+            0.6
+          ],
+          "SkyIntensity": 1.0,
+          "SkyZenithColor": [
+            0.15,
+            0.3,
+            0.7
+          ]
+        }
+      },
+      "Name": "Environment",
+      "UUID": "1550000000000000101"
+    },
+    {
+      "Components": {
+        "Snowstorm::TransformComponent": {
+          "Position": [
+            0,
+            1.0,
+            9.0
+          ],
+          "Rotation": [
+            -0.1,
+            0,
+            0
+          ],
+          "Scale": [
+            1,
+            1,
+            1
+          ]
+        },
+        "Snowstorm::CameraComponent": {
+          "Projection": "Perspective",
+          "PerspectiveFOV": 0.8,
+          "PerspectiveNear": 0.1,
+          "PerspectiveFar": 200.0,
+          "Primary": true
+        }
+      },
+      "Name": "Game Camera",
+      "UUID": "1550000000000000102"
+    },
+    {
+      "Components": {
+        "Snowstorm::MaterialComponent": {
+          "$asset": "14863079243352112687"
+        },
+        "Snowstorm::MaterialOverridesComponent": {
+          "Overrides": [
+            {
+              "Name": "BaseColor",
+              "Type": "Color",
+              "Value": [
+                0.9,
+                0.9,
+                0.9,
+                1.0
+              ]
+            },
+            {
+              "Name": "Roughness",
+              "Type": "Float",
+              "Value": 0.1
+            },
+            {
+              "Name": "Metallic",
+              "Type": "Float",
+              "Value": 1.0
+            }
+          ]
+        },
+        "Snowstorm::MeshComponent": {
+          "$asset": "12112538743247314239"
+        },
+        "Snowstorm::TransformComponent": {
+          "Position": [
+            -10,
+            0,
+            -10
+          ],
+          "Rotation": [
+            -1.5707963267948966,
+            0,
+            0
+          ],
+          "Scale": [
+            20,
+            40,
+            1
+          ]
+        },
+        "Snowstorm::VisibilityComponent": {
+          "Mask": 3
+        }
+      },
+      "Name": "Floor, flat (control)",
+      "UUID": "1550000000000000103"
+    },
+    {
+      "Components": {
+        "Snowstorm::MaterialComponent": {
+          "$asset": "1550000000000000003"
+        },
+        "Snowstorm::MeshComponent": {
+          "$asset": "12112538743247314239"
+        },
+        "Snowstorm::TransformComponent": {
+          "Position": [
+            10,
+            0,
+            -10
+          ],
+          "Rotation": [
+            -1.5707963267948966,
+            0,
+            0
+          ],
+          "Scale": [
+            20,
+            40,
+            1
+          ]
+        },
+        "Snowstorm::VisibilityComponent": {
+          "Mask": 3
+        }
+      },
+      "Name": "Floor, rippled normal map",
+      "UUID": "1550000000000000104"
+    },
+    {
+      "Components": {
+        "Snowstorm::MaterialComponent": {
+          "$asset": "14863079243352112687"
+        },
+        "Snowstorm::MaterialOverridesComponent": {
+          "Overrides": [
+            {
+              "Name": "BaseColor",
+              "Type": "Color",
+              "Value": [
+                0.9,
+                0.9,
+                0.9,
+                1.0
+              ]
+            },
+            {
+              "Name": "Roughness",
+              "Type": "Float",
+              "Value": 0.1
+            },
+            {
+              "Name": "Metallic",
+              "Type": "Float",
+              "Value": 1.0
+            }
+          ]
+        },
+        "Snowstorm::MeshComponent": {
+          "$asset": "1550000000000000002"
+        },
+        "Snowstorm::TransformComponent": {
+          "Position": [
+            -1.8,
+            0.8,
+            3.0
+          ],
+          "Rotation": [
+            0,
+            0,
+            0
+          ],
+          "Scale": [
+            0.8,
+            0.8,
+            0.8
+          ]
+        },
+        "Snowstorm::VisibilityComponent": {
+          "Mask": 3
+        }
+      },
+      "Name": "Low-poly smooth sphere",
+      "UUID": "1550000000000000105"
+    }
+  ]
+}
