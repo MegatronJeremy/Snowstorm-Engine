@@ -319,6 +319,7 @@ namespace Snowstorm::CVars
 	CVar<float> IBLIntensity{"render.ibl.intensity", 0.75f, "Multiplier on the IBL ambient contribution", CVarFlags::Persist};
 
 	CVar<float> GISpecAmbientFade{"render.gi.spec_ambient_fade", 1.0f, "When RT GI is active, fade the env-cube SPECULAR ambient by roughness (0 = no fade, 1 = full linear roughness fade), on top of the occlusion by the traced GI that is always applied. Lets rough surfaces' wide env-specular lobe defer further to the traced GI.", CVarFlags::Persist};
+	CVar<bool> GISpecSkipAO{"render.gi.spec_skip_ao", false, "When RT GI is active, don't multiply the env-cube SPECULAR ambient by AO (material AO and RTAO/SSAO), since the traced GI already occludes it. Diffuse and RT-reflection specular keep AO", CVarFlags::Persist};
 
 	CVar<float> GIBounceAmbient{"render.gi.bounce_ambient", 0.5f, "#39: scale on the un-occluded IBL ambient added at each RT-GI secondary hit (0..1; 1 = old behavior). The GI gather is itself the indirect-diffuse estimator, so a full un-occluded ambient at every bounce double-counts the sky and floods shadowed nooks (residual over-brightness vs the path-traced reference after #163). Default 0.5 measured to improve FLIP AND SSIM on all viewpoints vs the reference; the path tracer injects no free ambient per bounce.", CVarFlags::Persist};
 

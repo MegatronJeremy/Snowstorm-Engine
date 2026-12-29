@@ -15,7 +15,7 @@ becomes a failure instead of blocking), checks the exit code, and scans the log 
 ```
 py Scripts/smoke-test.py                 # 120 frames, 180s timeout/app (Editor 480s: it pays the cold cook), Debug build
 py Scripts/smoke-test.py --frames 300    # longer soak
-py Scripts/smoke-test.py --only Editor   # single target (Editor | Runtime | Pong | Reflections | AlphaBlend | Sprites | SpriteAtlas | SpritesLit | Emitters)
+py Scripts/smoke-test.py --only Editor   # single target (Editor | Runtime | Pong | Reflections | AlphaBlend | Sprites | SpriteAtlas | SpritesLit | Emitters | GrazingGlossy)
 py Scripts/smoke-test.py --only Runtime --project Projects/Pong/Pong.ssproj   # boot a non-Sandbox project the way Play Standalone does
 py Scripts/smoke-test.py --warnings-fail # treat [warning] lines as failures too
 py Scripts/smoke-test.py --from-exe-dir  # working directory = the exe's folder, as a double-click launches it
@@ -23,7 +23,7 @@ py Scripts/smoke-test.py --staged        # run the PACKAGE in build/stage/<confi
 py Scripts/smoke-test.py --strict        # enable deeper Vulkan validation (see below)
 ```
 
-`--staged` also fails an app whose exit log shows any shader stage compiled by dxc, since the stage cooks its shaders (Render README). That part has not run on a GPU.
+`--staged` also fails an app whose exit log shows any shader stage compiled by dxc, since the stage cooks its shaders (Render README). Runtime and Pong, which boot a `StartScene`, also fail on an `Asset cache miss:` line, meaning they cooked a mesh or texture themselves. They run first, because an earlier app would cook what is missing into the same cache. The other apps only note it, as does Runtime under `--scene` or `--project`, which open what the stage did not cook for. A whole-file mesh (`quad.obj`) has no cooked geometry and parses its source on every run, so it logs a miss only for its bounds. The stage copies `Engine/cache` before it cooks, so on a warm machine this does not show that AssetCook alone covers them. Neither check has run on a GPU.
 
 `--exe <path> [--cwd <dir>]` smoke-tests one executable built outside this repository (a game consuming the engine as a submodule, such as Snowstorm-Doom): same environment, settle rule, timeout, `--frames`, `--strict`, `--headless`, `--scene`/`--project` and log scan as a built-in target, named after the exe's stem. A relative `--exe` and `--cwd` resolve against the directory the script is run from, which is also the default working directory, since a game resolves its own `Projects/...` against its root. Validation layers still come from this repository's vcpkg tree (`--triplet`). It excludes `--only` and `--staged`. `Scripts/test_smoke_test_exe.py` covers the resolution and flag rules GPU-free. A real run of an external game is unverified.
 
@@ -57,7 +57,7 @@ Set it yourself when debugging validation interactively. GPU resources are also 
 `SetVulkanObjectName` (`VK_EXT_debug_utils`), so validation/RenderDoc report e.g. `Swapchain[0]`
 instead of a raw `VkImage 0x...` handle.
 
-`Reflections` and `AlphaBlend` are the Runtime booted on the testbed scenes of the same names (`AlphaBlend` with `SS_RENDER_TRANSPARENT=1`), so a scene or flag that stops loading fails the gate (#282). `Emitters` boots `Emitters.world` with the path tracer and emissive NEE on, and only exercises them on a ray-tracing GPU. A target whose scene file is missing fails before anything launches. `--scene` overrides every target's scene. None has run on a GPU yet.
+`Reflections` and `AlphaBlend` are the Runtime booted on the testbed scenes of the same names (`AlphaBlend` with `SS_RENDER_TRANSPARENT=1`), so a scene or flag that stops loading fails the gate (#282). `Emitters` boots `Emitters.world` with the path tracer and emissive NEE on, and only exercises them on a ray-tracing GPU. `GrazingGlossy` does the same for `GrazingGlossy.world` with `render.pathtrace.validreflection` on. A target whose scene file is missing fails before anything launches. `--scene` overrides every target's scene. None has run on a GPU yet.
 
 **Headless mode (`SS_HEADLESS=1`, or `--headless` on `smoke-test.py` and `perf-bench.py`) needs no unlocked desktop.** The `headless` CVar creates the GLFW window hidden (ImGui's GLFW backend and input still get a window handle), creates no `VkSurfaceKHR` or swapchain, and makes `VulkanContext` own four offscreen BGRA8 images in the swapchain's place. `BeginFrame` signals the image-available semaphore with an empty submit instead of acquiring, and the end of the frame consumes the render-finished semaphore with an empty wait-only submit instead of presenting. Device and queues, the frame graph, asset streaming and the settle check run as before. Both scripts print `Mode:` as `HEADLESS` or `windowed`. Headless perf numbers skip present, so capture committed perf baselines windowed.
 
@@ -580,6 +580,32 @@ never this machine's persisted `SnowstormConfig.cfg`. Note that only `all-rt` an
 three shadow entries override `render.shadows.mode`: every other technique renders with the default
 shadow map, so shadowing is a constant across them rather than something they measure.
 
+### RT shadow over-brightness A/Bs (#623)
+
+Two default-off switches, each compared off and on against the same path-traced reference, which reads neither. Build Debug, then run from the repo root in PowerShell. For each switch:
+
+1. `render.ibl.exclude_sun` (IBL cubes without the sun disk): `$v = "SS_RENDER_IBL_EXCLUDE_SUN"`
+2. `render.gi.spec_skip_ao` (no AO on env-cube specular under RT GI or SSGI): `$v = "SS_RENDER_GI_SPEC_SKIP_AO"`
+
+```
+Remove-Item "Env:$v" -ErrorAction Ignore
+py Scripts/quality-bench.py --only rtgi
+py Scripts/quality-bench.py --only all-rt
+py Scripts/analyze-shadow-fill.py
+Set-Item "Env:$v" 1
+py Scripts/quality-bench.py --only rtgi
+py Scripts/quality-bench.py --only all-rt
+py Scripts/analyze-shadow-fill.py
+Remove-Item "Env:$v"
+```
+
+- Set one switch at a time, and never pass `--update-baseline`.
+- Read the atrium `shadow_fill` of the `all-rt (current defaults)` row (1 matches the path trace) and FLIP on the three viewpoints.
+- `exclude_sun` removes light. It is supported if `shadow_fill` moves toward 1 and FLIP does not get worse.
+- `spec_skip_ao` replaces an AO factor of at most 1 with 1, so it can keep or raise `shadow_fill` but never lower it. FLIP decides: it is supported if `all-rt` FLIP improves on the three viewpoints and `rtgi` FLIP does not get worse. Report `shadow_fill` next to FLIP as the cost.
+- The `rtgi` pair runs with the AO mode off, so the switch drops material AO alone. In the `all-rt` pair it drops material AO times RTAO. If `rtgi` gets worse while `all-rt` improves, a default change should keep material AO.
+- Before a default change, run `--only raster` too for `exclude_sun`, which also changes raster's ambient. `spec_skip_ao` cannot change a frame without GI (RT or SSGI).
+
 ### Emissive NEE convergence (`Emitters.world`)
 
 `render.pathtrace.emissivenee` (#154) changes only the path tracer's noise, so NEE on and off must converge to the same image. `Projects/Sandbox/assets/scenes/Emitters.world` is the scene for that check: a room open towards the camera, with a black sky and no analytic lights, lit only by a ceiling panel, a thin cool wall strip and a small warm cube (different sizes, powers and orientations, one of them a 12-triangle mesh), with a glossy floor and a metal block so both MIS strategies carry weight. Every surface is flat-shaded, so it does not exercise smooth normals.
@@ -599,6 +625,30 @@ py -c "import numpy as n; a,b=[n.load(f'emitters-nee-{m}_hdr.npy')[...,:3].astyp
 
 - **Bounces must stay at 32.** At a cap of N, the NEE arm adds light over one more segment at the last bounce (MIS-weighted) than the BSDF-only arm can reach, so a low cap reads as bias. The clamps are 0 because they cut the two arms' samples differently.
 - **Bias does not shrink with samples, noise does.** Pass: the mean ratio is near 1 (1% is a heuristic, not a measured floor) and both block error numbers fall when `--quality.capture.frames` is raised to 8192 (with `--quality.capture.maxframes=20000`). The BSDF-only arm is the noisy one. A p99 that stays flat is a local bias, which the median alone hides when it covers less than half the frame.
+
+### Grazing glossy on/off (`GrazingGlossy.world`)
+
+`render.pathtrace.validreflection` (#155) only acts where the shading normal and the geometric normal differ and the view is grazing. `Projects/Sandbox/assets/scenes/GrazingGlossy.world` is the scene for that: two mirror-like floor halves under a procedural sky with a black ground, seen from 1 m up, and an 80-triangle smooth-shaded sphere. The right half has a normal map (32 sinusoidal ripples along the view direction, 30 degrees of tilt), and the left half is flat as a control.
+
+Build Release, then run both commands from the repo root:
+
+```
+build\Snowstorm-Runtime\Release\Snowstorm-Runtime.exe --config.ignore --startup.scene=Projects/Sandbox/assets/scenes/GrazingGlossy.world --render.resolution.width=1920 --render.resolution.height=1080 --render.pathtrace --render.pathtrace.spp=4 --render.pathtrace.bounces=32 --render.pathtrace.clamp=0 --render.pathtrace.weightclamp=0 --quality.capture.frames=2048 --quality.capture.exact --quality.capture.maxframes=8000 --render.pathtrace.validreflection=0 --quality.capture.path=grazing-vr-off
+build\Snowstorm-Runtime\Release\Snowstorm-Runtime.exe --config.ignore --startup.scene=Projects/Sandbox/assets/scenes/GrazingGlossy.world --render.resolution.width=1920 --render.resolution.height=1080 --render.pathtrace --render.pathtrace.spp=4 --render.pathtrace.bounces=32 --render.pathtrace.clamp=0 --render.pathtrace.weightclamp=0 --quality.capture.frames=2048 --quality.capture.exact --quality.capture.maxframes=8000 --render.pathtrace.validreflection=1 --quality.capture.path=grazing-vr-on
+```
+
+```
+py -c "import numpy as n; a,b=[n.load(f'grazing-vr-{m}_hdr.npy')[...,:3].astype('f8') for m in ('off','on')]; h,w=a.shape[:2]; y=slice(h*45//100,h); [print(k, 'mean on/off', b[y,x].mean()/a[y,x].mean()) for k,x in (('flat',slice(0,w*15//100)),('rippled',slice(w*55//100,w)))]; l=lambda v: (v/(1+v))**(1/2.2); n.save('grazing-vr-diff.npy', abs(l(b)-l(a)))"
+```
+
+Expected: the flat ratio is 1 (it is the control, so a change there means something else moved), and the rippled ratio is well above 1, because with the flag off the specular reflection dips below the floor and returns black bands. The sphere should lose a dark rim at its silhouette.
+
+Frame cost is the `PathTrace` pass time of the same view. Run each a few times, since GPU clocks move it:
+
+```
+build\Snowstorm-Runtime\Release\Snowstorm-Runtime.exe --config.ignore --startup.scene=Projects/Sandbox/assets/scenes/GrazingGlossy.world --render.resolution.width=1920 --render.resolution.height=1080 --render.pathtrace --render.pathtrace.spp=4 --render.pathtrace.bounces=32 --render.pathtrace.clamp=0 --render.pathtrace.weightclamp=0 --perf.bench.frames=300 --render.pathtrace.validreflection=0 --perf.bench.path=grazing-perf-off.json
+build\Snowstorm-Runtime\Release\Snowstorm-Runtime.exe --config.ignore --startup.scene=Projects/Sandbox/assets/scenes/GrazingGlossy.world --render.resolution.width=1920 --render.resolution.height=1080 --render.pathtrace --render.pathtrace.spp=4 --render.pathtrace.bounces=32 --render.pathtrace.clamp=0 --render.pathtrace.weightclamp=0 --perf.bench.frames=300 --render.pathtrace.validreflection=1 --perf.bench.path=grazing-perf-on.json
+```
 
 ## Image-quality gate UNDER MOTION (run after any change to TAA, a denoiser, or reprojection)
 

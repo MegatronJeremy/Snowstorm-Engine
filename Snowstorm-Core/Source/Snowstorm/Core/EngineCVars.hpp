@@ -594,6 +594,9 @@ namespace Snowstorm::CVars
 	// of the occlusion by the traced GI that is always applied.
 	extern CVar<float> GISpecAmbientFade;
 
+	// #623: with RT GI, leave the AO factor off the env-cube specular, which the traced GI already occludes.
+	extern CVar<bool> GISpecSkipAO;
+
 	// #39: scale on the un-occluded IBL ambient injected at each RT-GI secondary hit (0..1). Full ambient
 	// per bounce double-counts the sky and over-fills shadows vs the path-traced reference; lower = closer.
 	extern CVar<float> GIBounceAmbient;

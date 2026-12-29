@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 namespace Snowstorm
 {
 	// Who owns keyboard and mouse during possessed play (#68). Unreal's PIE model: the viewport takes
@@ -38,6 +40,21 @@ namespace Snowstorm
 			return {false, true};
 		}
 		return {ev.ViewportClicked, false};
+	}
+
+	// The cursor change capture asks for this frame: true locks, false unlocks, nullopt leaves the cursor to
+	// whoever drives the camera. The release edge has to unlock by itself, since no mouse button is involved.
+	[[nodiscard]] constexpr std::optional<bool> CaptureCursorLock(const bool wasCaptured, const bool captured)
+	{
+		if (captured)
+		{
+			return true;
+		}
+		if (wasCaptured)
+		{
+			return false;
+		}
+		return std::nullopt;
 	}
 
 	// Editor-only key bindings (shortcuts, gizmo keys, framing, delete) stand down while the game holds input.

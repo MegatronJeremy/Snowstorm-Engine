@@ -709,7 +709,10 @@ float3 EmissiveNeeSample(Hit h, float3 V, inout Rng rng, uint64_t tableAddr)
 	}
 	const float3 b = float3(b0, b1, 1.0 - b0 - b1);
 	const float3 p = b.x * t.p0 + b.y * t.p1 + b.z * t.p2;
-	const float3 d = p - h.pos;
+	// Aim from the OFFSET origin (EmissiveLightMath::ShadowSegmentTo). A direction and length measured from h.pos
+	// but traced from the offset origin overshoot p, so a grazing ray hits the emitter it is sampling (#629).
+	const float3 o = OffsetRay(h.pos, h.Ng);
+	const float3 d = p - o;
 	const float distSq = dot(d, d);
 	if (distSq < 1e-8)
 	{
@@ -731,7 +734,7 @@ float3 EmissiveNeeSample(Hit h, float3 V, inout Rng rng, uint64_t tableAddr)
 	uint pr;
 	float2 bb;
 	float tt;
-	if (TraceClosest(OffsetRay(h.pos, h.Ng), L, max(dist - max(1e-3, dist * 1e-5), 0.0), tableAddr, i, pr, bb, tt))
+	if (TraceClosest(o, L, max(dist - max(1e-3, dist * 1e-5), 0.0), tableAddr, i, pr, bb, tt))
 	{
 		return float3(0.0, 0.0, 0.0);
 	}
