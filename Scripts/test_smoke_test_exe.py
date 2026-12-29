@@ -82,6 +82,33 @@ def test_staged_shader_problem():
     assert "could not be counted" in st.staged_shader_problem("[info] frames done")
 
 
+def test_staged_cache_misses():
+    log = ("[00:00:01] [info] SNOWSTORM: Asset cache miss: texture C:/s/a.jpg\r\n"
+           "[00:00:01] [info] SNOWSTORM: Shader stages: 0 cooked, 40 cached, 0 compiled by dxc\n"
+           "[00:00:02] [info] SNOWSTORM: Asset cache miss: mesh geometry C:/s/m.obj submesh 3\n")
+    assert st.staged_cache_misses(log) == ["Asset cache miss: texture C:/s/a.jpg",
+                                           "Asset cache miss: mesh geometry C:/s/m.obj submesh 3"]
+    assert st.staged_cache_misses("[info] Scene ready") == []
+
+
+def test_staged_order_starts_the_start_scene_targets():
+    names = [t[0] for t in st.start_scene_first(st.TARGETS)]
+    assert names[:2] == ["Runtime", "Pong"]
+    assert names[2:] == [t[0] for t in st.TARGETS if t[0] not in ("Runtime", "Pong")]
+
+
+def test_cache_misses_fail_only_a_start_scene_boot():
+    assert st.boots_start_scene("Runtime", None, None)
+    assert st.boots_start_scene("Pong", None, None)
+    assert not st.boots_start_scene("Runtime", "a.world", None)
+    assert not st.boots_start_scene("Runtime", None, "a.ssproj")
+    assert not st.boots_start_scene("Editor", None, None)
+    miss = "[info] Asset cache miss: texture a.png\n"
+    assert not st.report_cache_misses(miss, True)
+    assert st.report_cache_misses(miss, False)
+    assert st.report_cache_misses("[info] Scene ready", True)
+
+
 if __name__ == "__main__":
     failed = 0
     for n, f in sorted(globals().items()):

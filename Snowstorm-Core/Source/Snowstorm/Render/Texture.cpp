@@ -78,6 +78,9 @@ namespace Snowstorm
 			return std::nullopt;
 		}
 
+		// smoke-test.py --staged reads this line: keep the prefix.
+		SS_CORE_INFO("Asset cache miss: texture {}", filePath.string());
+
 		int w = 0, h = 0, channels = 0;
 		// Force 4 channels so the upload is predictable (RGBA8).
 		stbi_uc* pixels = stbi_load(filePath.string().c_str(), &w, &h, &channels, 4);

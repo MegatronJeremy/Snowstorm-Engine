@@ -244,6 +244,8 @@ namespace Snowstorm
 			return blob;
 		}
 
+		SS_CORE_INFO("Asset cache miss: mesh geometry {} submesh {}", filepath, submeshIndex);
+
 		// The parse is reused only for the same content the blob is named by, or an edited .bin would be
 		// cooked from the old parse into the new entry.
 		const uint64_t sourceHash = MeshSourceHash(filepath);
