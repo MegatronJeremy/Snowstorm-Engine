@@ -50,6 +50,7 @@ namespace Snowstorm::CVars
 	// Authored camera route (JSON) the camera.path benchmark flies: waypoints, speed and loop. Empty keeps
 	// the legacy circular orbit, which only suits an open scene. Loaded once by CameraPathSystem.
 	extern CVar<std::string> CameraPathFile;
+	extern CVar<int> CameraPathStartFrame;
 
 	// Perf-bench warmup is DETECTED, not assumed: sampling starts once the GPU frame time stops moving
 	// (rolling peak-to-peak spread under this fraction of the mean), so a run cannot average part of the

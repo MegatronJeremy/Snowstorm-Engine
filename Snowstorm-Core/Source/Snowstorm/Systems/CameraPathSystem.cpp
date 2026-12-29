@@ -13,6 +13,8 @@
 
 #include <entt/entt.hpp>
 
+#include <algorithm>
+
 namespace Snowstorm
 {
 	void CameraPathSystem::Execute(const Timestep ts)
@@ -72,10 +74,16 @@ namespace Snowstorm
 				{
 					// Hold at the frame-0 pose while the scene streams in, so history and streaming both warm
 					// up at the pose the path actually begins from.
-					if (ready)
+					const uint64_t earliest = static_cast<uint64_t>(std::max(0, CVars::CameraPathStartFrame.Get()));
+					if (ready && renderFrame >= earliest)
 					{
 						path.StartFrame = renderFrame;
 						path.Started = true;
+						SS_CORE_INFO("Camera path: started at renderer frame {}.", renderFrame);
+						if (earliest > 0 && renderFrame > earliest)
+						{
+							SS_CORE_WARN("camera.path.start_frame = {} passed before the scene was ready; this run is not pinned.", earliest);
+						}
 					}
 				}
 				path.Frame = path.Started ? renderFrame - path.StartFrame : 0;
