@@ -75,6 +75,9 @@ TARGETS = [
     ("Emitters", "Snowstorm-Runtime/{config}/Snowstorm-Runtime.exe",
      "Projects/Sandbox/assets/scenes/Emitters.world",
      {"SS_RENDER_PATHTRACE": "1", "SS_RENDER_PATHTRACE_EMISSIVENEE": "1"}),
+    ("GrazingGlossy", "Snowstorm-Runtime/{config}/Snowstorm-Runtime.exe",
+     "Projects/Sandbox/assets/scenes/GrazingGlossy.world",
+     {"SS_RENDER_PATHTRACE": "1", "SS_RENDER_PATHTRACE_VALIDREFLECTION": "1"}),
 ]
 
 # Default per-app budget in seconds when --timeout is not given. The Editor boots first, so it pays the
@@ -342,7 +345,7 @@ def main() -> int:
     ap.add_argument("--config", default="Debug", help="Build config dir under build/ (default Debug)")
     ap.add_argument("--build-dir", default="build", help="Build directory (default build)")
     ap.add_argument("--triplet", default="x64-windows", help="vcpkg triplet for the validation-layer path (default x64-windows)")
-    ap.add_argument("--only", default=None, help="Run only this target by name (e.g. Editor | Runtime | Pong | Reflections | AlphaBlend | Sprites | SpriteAtlas | SpritesLit | Emitters)")
+    ap.add_argument("--only", default=None, help="Run only this target by name (e.g. Editor | Runtime | Pong | Reflections | AlphaBlend | Sprites | SpriteAtlas | SpritesLit | Emitters | GrazingGlossy)")
     ap.add_argument("--warnings-fail", action="store_true", help="Treat [warning] lines as failures")
     ap.add_argument("--strict", action="store_true", help="Enable extra Vulkan validation (synchronization + best-practices)")
     ap.add_argument("--staged", action="store_true",
