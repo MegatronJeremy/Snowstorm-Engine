@@ -105,3 +105,18 @@ TEST_CASE("emissive light: CDF selection matches weights and skips zero buckets"
 	CHECK(hits[1] == 0);
 	CHECK(hits[2] / float(n) == Approx(0.75f).margin(0.002));
 }
+
+TEST_CASE("emissive light: a grazing shadow ray from the offset origin stops short of its emitter", "[emissive]")
+{
+	// Emitters.world (#629): ceiling at y = 4, panel 2 cm below it, ray origin offset 6.1e-5 off the ceiling.
+	constexpr float panelY = 3.98f;
+	const glm::vec3 origin(0.0f, 4.0f - 6.1e-5f, 0.0f);
+	for (const float x : {0.05f, 0.35f, 1.0f, 2.0f, 5.0f})
+	{
+		const ShadowSegment s = ShadowSegmentTo(origin, glm::vec3(x, panelY, 0.0f));
+		const float endY = origin.y + s.Direction.y * s.TMax;
+		CHECK(endY > panelY);
+		CHECK(s.TMax < s.Distance);
+	}
+	CHECK(ShadowSegmentTo(origin, origin).TMax == 0.0f);
+}
