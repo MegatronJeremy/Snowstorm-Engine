@@ -16,6 +16,7 @@
 #include "Snowstorm/Systems/CameraControllerMath.hpp"
 
 #include "Snowstorm/Input/InputStateSingleton.hpp"
+#include "Snowstorm/Input/PlayInputRouting.hpp"
 #include "Snowstorm/Core/Application.hpp" // for cursor mode via window (see note)
 #include "Snowstorm/Core/Input.hpp"
 #include "Snowstorm/Math/Scene2DView.hpp"
@@ -42,9 +43,13 @@ namespace Snowstorm
 		const float dt = ts.GetSeconds();
 
 		// Possessed play owns the mouse: the editor fly camera stands down and the cursor stays locked.
+		const std::optional<bool> captureLock = CaptureCursorLock(std::exchange(m_WasGameCaptured, input.GameCaptured), input.GameCaptured);
+		if (captureLock)
+		{
+			SetCursorLocked(*captureLock);
+		}
 		if (input.GameCaptured)
 		{
-			SetCursorLocked(true);
 			return;
 		}
 
