@@ -538,7 +538,9 @@ A/B: the engine's headless quality-capture (`quality.capture.frames`) dumps the 
   for cost, and as a safety net against a host that ignores the override. The cached PT references
   are keyed with `_REF_CACHE_VERSION` (bumped to 2 with this change), so captures made at window
   size are not reused. Committed quality baselines were captured at window size: re-capture them
-  with `--update-baseline` on each reference machine. Until then expect small metric shifts.
+  with `--update-baseline` on each reference machine. Until then expect small metric shifts. The
+  reference cache is not keyed on render size, so pass `--fresh-ref` once for references traced before
+  the Runtime applied the override every frame (they are window-sized).
   `quality-motion.py` pins the same resolution for its route frames (and has its own cache version,
   3), so its committed motion baselines need the same re-capture.
 - **Three Sponza viewpoints** (`atrium`, `floor`, `gallery`) share one position and vary orientation,

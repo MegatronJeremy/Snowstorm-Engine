@@ -38,7 +38,8 @@ namespace Snowstorm
 		}
 
 		// Size the targets are built at. ImGui: the panel size, or nothing when it is too small. No ImGui:
-		// the window size, replaced by the forced resolution when both its dimensions are positive.
+		// the window size (nothing when minimised to 0x0), replaced by the forced resolution when both its
+		// dimensions are positive.
 		struct Resolved
 		{
 			bool Valid = false;
@@ -55,7 +56,7 @@ namespace Snowstorm
 			{
 				return {true, {static_cast<uint32_t>(forcedW), static_cast<uint32_t>(forcedH)}};
 			}
-			return {true, window};
+			return {window.W > 0 && window.H > 0, window};
 		}
 
 		struct Scales
