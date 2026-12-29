@@ -15,7 +15,7 @@ becomes a failure instead of blocking), checks the exit code, and scans the log 
 ```
 py Scripts/smoke-test.py                 # 120 frames, 180s timeout/app (Editor 480s: it pays the cold cook), Debug build
 py Scripts/smoke-test.py --frames 300    # longer soak
-py Scripts/smoke-test.py --only Editor   # single target (Editor | Runtime | Pong | Reflections | AlphaBlend | Sprites | SpriteAtlas | SpritesLit | Emitters | GrazingGlossy)
+py Scripts/smoke-test.py --only Editor   # single target (Editor | Runtime | Pong | Reflections | AlphaBlend | Sprites | SpriteAtlas | SpritesLit | LavaWall | Emitters | GrazingGlossy)
 py Scripts/smoke-test.py --only Runtime --project Projects/Pong/Pong.ssproj   # boot a non-Sandbox project the way Play Standalone does
 py Scripts/smoke-test.py --warnings-fail # treat [warning] lines as failures too
 py Scripts/smoke-test.py --from-exe-dir  # working directory = the exe's folder, as a double-click launches it
@@ -23,7 +23,7 @@ py Scripts/smoke-test.py --staged        # run the PACKAGE in build/stage/<confi
 py Scripts/smoke-test.py --strict        # enable deeper Vulkan validation (see below)
 ```
 
-`--staged` also fails an app whose exit log shows any shader stage compiled by dxc, since the stage cooks its shaders (Render README). Runtime and Pong, which boot a `StartScene`, also fail on an `Asset cache miss:` line, meaning they cooked a mesh or texture themselves. They run first, because an earlier app would cook what is missing into the same cache. The other apps only note it, as does Runtime under `--scene` or `--project`, which open what the stage did not cook for. A whole-file mesh (`quad.obj`) has no cooked geometry and parses its source on every run, so it logs a miss only for its bounds. The stage copies `Engine/cache` before it cooks, so on a warm machine this does not show that AssetCook alone covers them. Neither check has run on a GPU.
+`--staged` also fails an app whose exit log shows any shader stage compiled by dxc, since the stage cooks its shaders (Render README). Runtime and Pong, which boot a `StartScene`, also fail on an `Asset cache miss:` line, meaning they cooked a mesh or texture themselves. They run first, because an earlier app would cook what is missing into the same cache. The other apps only note it, as does Runtime under `--scene` or `--project`, which open what the stage did not cook for. A whole-file mesh (`quad.obj`) has no cooked geometry and parses its source on every run, so it logs a miss only for its bounds. The stage holds only what AssetCook put there, cooked or copied from `Engine/cache`, so a miss means AssetCook's plan lacks it (in a `build/stage` not used by an earlier run). Neither check has run on a GPU.
 
 `--exe <path> [--cwd <dir>]` smoke-tests one executable built outside this repository (a game consuming the engine as a submodule, such as Snowstorm-Doom): same environment, settle rule, timeout, `--frames`, `--strict`, `--headless`, `--scene`/`--project` and log scan as a built-in target, named after the exe's stem. A relative `--exe` and `--cwd` resolve against the directory the script is run from, which is also the default working directory, since a game resolves its own `Projects/...` against its root. Validation layers still come from this repository's vcpkg tree (`--triplet`). It excludes `--only` and `--staged`. `Scripts/test_smoke_test_exe.py` covers the resolution and flag rules GPU-free. A real run of an external game is unverified.
 

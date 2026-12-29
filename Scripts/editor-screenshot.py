@@ -16,6 +16,7 @@ The window takes focus while this runs. Do not type into other applications duri
 """
 import argparse
 import ctypes
+import os
 import subprocess
 import sys
 import time
@@ -72,7 +73,8 @@ def main() -> int:
 
     env_note = "launching editor; it will take focus for about %d s" % args.wait
     print(env_note)
-    proc = subprocess.Popen([str(EXE)], cwd=str(ROOT))
+    # Fixed exposure, so a re-shot showcase image is comparable with the committed one.
+    proc = subprocess.Popen([str(EXE)], cwd=str(ROOT), env={**os.environ, "SS_RENDER_EXPOSURE_AUTO": "0"})
 
     hwnd = None
     deadline = time.time() + args.wait

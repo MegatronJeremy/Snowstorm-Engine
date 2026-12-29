@@ -186,7 +186,15 @@ namespace Snowstorm::CVars
 
 	CVar<bool> OmmEnabled{"render.omm", true, "Use opacity micromaps (VK_EXT_opacity_micromap) for RT cutout geometry when supported; off = the inline any-hit alpha test alone. Read at TLAS build (change forces a rebuild).", CVarFlags::Persist};
 
-	CVar<float> Exposure{"render.exposure", 1.0f, "Linear exposure multiplier applied before tonemapping (1.0 = neutral)", CVarFlags::Persist};
+	CVar<float> Exposure{"render.exposure", 1.0f, "Linear exposure multiplier applied before tonemapping (1.0 = neutral). With render.exposure.auto it compensates the adapted exposure.", CVarFlags::Persist};
+
+	CVar<bool> ExposureAuto{"render.exposure.auto", true, "Histogram eye adaptation: expose each viewport from its own luminance. Off under quality capture, perf bench and dataset export unless set explicitly.", CVarFlags::Persist};
+	CVar<float> ExposureAutoLowPercent{"render.exposure.auto.low", 50.0f, "Auto exposure: percentile of the luminance histogram where the metered range starts (darker pixels are ignored).", CVarFlags::Persist};
+	CVar<float> ExposureAutoHighPercent{"render.exposure.auto.high", 98.0f, "Auto exposure: percentile where the metered range ends (brighter pixels are ignored).", CVarFlags::Persist};
+	CVar<float> ExposureAutoMinEv{"render.exposure.auto.min_ev", -8.0f, "Auto exposure: lowest exposure, in stops (log2 of the multiplier).", CVarFlags::Persist};
+	CVar<float> ExposureAutoMaxEv{"render.exposure.auto.max_ev", 8.0f, "Auto exposure: highest exposure, in stops (log2 of the multiplier).", CVarFlags::Persist};
+	CVar<float> ExposureAutoSpeedBrighten{"render.exposure.auto.speed_brighten", 1.0f, "Auto exposure: rate of raising exposure when the scene gets darker; each second closes all but 2^-speed of the gap in stops.", CVarFlags::Persist};
+	CVar<float> ExposureAutoSpeedDarken{"render.exposure.auto.speed_darken", 3.0f, "Auto exposure: rate of lowering exposure when the scene gets brighter.", CVarFlags::Persist};
 
 	CVar<float> RenderScale{"render.scale", 1.0f, "Internal render scale: scene renders at this fraction of viewport res then upscales (1.0 = native, 0.5 = half). Clamped to [0.25, 1.0]", CVarFlags::Persist};
 
@@ -251,6 +259,9 @@ namespace Snowstorm::CVars
 	CVar<bool> LightClusterShade{"render.lights.cluster.shade", false, "EXPERIMENTAL (#66). DefaultLit shades point and spot lights from the per-cluster lists instead of looping over every light (implies the CPU assignment of render.lights.cluster). Same lights in the same order, so pixels match unless a cluster overflows render.lights.cluster.max. Only the presented camera at the scene-target size uses the lists; render.scale != 1 and every other pass loop over all lights.", CVarFlags::Persist};
 	CVar<float> Lights2DScale{"render.lights2d.scale", 1.0f, "2D light buffer size as a fraction of the sprite target (Canvas2D lit sprites, #345). Clamped to [0.25, 1].", CVarFlags::Persist};
 	CVar<int> Lights2DMax{"render.lights2d.max", 64, "Point lights drawn into the 2D light buffer per viewport. Visible lights past it are dropped, keeping the lowest entity ids.", CVarFlags::Persist};
+	CVar<bool> Lights2DGI{"render.lights2d.gi", false, "EXPERIMENTAL (#345). Emissive sprites light lit sprites around them and Occluder sprites block that light: jump-flood distance field, then a march of a few rays per light-buffer pixel. Needs a lit sprite in view.", CVarFlags::Persist};
+	CVar<int> Lights2DGIRays{"render.lights2d.gi.rays", 32, "Rays per light-buffer pixel for render.lights2d.gi. Fewer is cheaper and noisier. Clamped to [4, 128].", CVarFlags::Persist};
+	CVar<float> Lights2DGIIntensity{"render.lights2d.gi.intensity", 4.0f, "Gain on the light that emissive sprites cast with render.lights2d.gi. A small emitter covers few of a pixel's rays, so 1 reads dim.", CVarFlags::Persist};
 	CVar<int> ShadowDirectionals{"render.shadow.directionals", 1, "Directional lights that get a raster shadow map: the primary uses the sun map, up to 3 more share one atlas (each costs a full scene depth pass). 1 = primary only. Ray-traced shadows ignore this (every casting directional traces).", CVarFlags::Persist};
 	CVar<bool> ShadowCascadeFit{"render.shadow.cascades.fit", false, "Compute the per-frame sun cascade fit (CascadeMath) for the primary directional. Consumed by render.shadow.cascades.render (#58)."};
 	CVar<bool> ShadowCascadeRender{"render.shadow.cascades.render", false, "Render the sun cascade fit into a 2x2 cascade atlas (needs render.shadow.cascades.fit). Lighting is unchanged unless render.shadow.cascades.shade samples it; the cost is one depth pass per cascade (#58)."};
@@ -573,6 +584,29 @@ namespace Snowstorm::CVars
 	bool GITemporalActive()
 	{
 		return GITemporal.Get();
+	}
+
+	bool AutoExposureActive()
+	{
+		if (!ExposureAuto.Get())
+		{
+			return false;
+		}
+		if (QualityCaptureFrames.Get() <= 0 && PerfBenchFrames.Get() <= 0 && !DatasetExport.Get())
+		{
+			return true;
+		}
+		if (CVarRegistry::Get().WasOverridden(ExposureAuto.GetName()))
+		{
+			return true;
+		}
+		static bool logged = false;
+		if (!logged)
+		{
+			logged = true;
+			SS_CORE_INFO("Auto exposure off for this measured or recorded run (render.exposure {}); pass --render.exposure.auto to keep it", Exposure.Get());
+		}
+		return false;
 	}
 
 	float ClampedAOScale()

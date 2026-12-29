@@ -21,6 +21,26 @@
       "isa_size": 1692.0,
       "permutations": 2
     },
+    "AutoExposureAdapt.comp": {
+      "vgprs": 14.0,
+      "sgprs": 26.0,
+      "lds": 512.0,
+      "scratch": 0.0,
+      "vgpr_spills": 0.0,
+      "sgpr_spills": 0.0,
+      "isa_size": 1772.0,
+      "permutations": 2
+    },
+    "AutoExposureHistogram.comp": {
+      "vgprs": 5.0,
+      "sgprs": 18.0,
+      "lds": 512.0,
+      "scratch": 0.0,
+      "vgpr_spills": 0.0,
+      "sgpr_spills": 0.0,
+      "isa_size": 380.0,
+      "permutations": 2
+    },
     "DDGIBlendDistance.comp": {
       "vgprs": 16.0,
       "sgprs": 32.0,
@@ -411,6 +431,46 @@
       "isa_size": 164.0,
       "permutations": 2
     },
+    "Radiance2D.vert": {
+      "vgprs": 5.0,
+      "sgprs": 12.0,
+      "lds": 0.0,
+      "scratch": 0.0,
+      "vgpr_spills": 0.0,
+      "sgpr_spills": 0.0,
+      "isa_size": 200.0,
+      "permutations": 2
+    },
+    "Radiance2DEmit.frag": {
+      "vgprs": 14.0,
+      "sgprs": 28.0,
+      "lds": 0.0,
+      "scratch": 0.0,
+      "vgpr_spills": 0.0,
+      "sgpr_spills": 0.0,
+      "isa_size": 768.0,
+      "permutations": 2
+    },
+    "Radiance2DFlood.frag": {
+      "vgprs": 17.0,
+      "sgprs": 26.0,
+      "lds": 0.0,
+      "scratch": 0.0,
+      "vgpr_spills": 0.0,
+      "sgpr_spills": 0.0,
+      "isa_size": 2004.0,
+      "permutations": 2
+    },
+    "Radiance2DTrace.frag": {
+      "vgprs": 29.0,
+      "sgprs": 84.0,
+      "lds": 0.0,
+      "scratch": 0.0,
+      "vgpr_spills": 0.0,
+      "sgpr_spills": 0.0,
+      "isa_size": 3196.0,
+      "permutations": 2
+    },
     "Reflection.comp": {
       "vgprs": 81.0,
       "sgprs": 50.0,
@@ -568,7 +628,7 @@
       "scratch": 0.0,
       "vgpr_spills": 0.0,
       "sgpr_spills": 0.0,
-      "isa_size": 768.0,
+      "isa_size": 924.0,
       "permutations": 2
     },
     "Upscale.frag": {

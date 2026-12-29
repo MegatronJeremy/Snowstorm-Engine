@@ -29,6 +29,8 @@ namespace Snowstorm
 		                                      uint64_t frameCounter, const glm::mat4& viewProjection,
 		                                      const Light2DFrame& lights, uint32_t width, uint32_t height);
 
+		[[nodiscard]] const Ref<TextureView>& GetBuffer(const std::string& viewport) const { return m_Buffers.at(viewport); }
+
 		// The bindless index of the viewport's buffer. AddToGraph must have run for that viewport.
 		[[nodiscard]] uint32_t GetBindlessIndex(const std::string& viewport) const;
 
