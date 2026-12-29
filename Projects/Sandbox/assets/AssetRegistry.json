@@ -386,6 +386,11 @@
       "Type": "Material"
     },
     {
+      "Handle": "1550000000000000003",
+      "Path": "/Game/materials/Ripple.ssmat",
+      "Type": "Material"
+    },
+    {
       "Handle": "14863079243352112687",
       "Path": "/Game/materials/White.ssmat",
       "Type": "Material"
@@ -781,6 +786,11 @@
       "Type": "Mesh"
     },
     {
+      "Handle": "1550000000000000002",
+      "Path": "/Game/meshes/icosphere-lowpoly.obj",
+      "Type": "Mesh"
+    },
+    {
       "Handle": "12112538743247314239",
       "Path": "/Game/meshes/quad.obj",
       "Type": "Mesh"
@@ -803,6 +813,11 @@
     {
       "Handle": "9137420660815534021",
       "Path": "/Game/textures/PixelArt64.png",
+      "Type": "Texture"
+    },
+    {
+      "Handle": "1550000000000000001",
+      "Path": "/Game/textures/Ripple_Normal.png",
       "Type": "Texture"
     }
   ]
