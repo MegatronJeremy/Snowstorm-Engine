@@ -496,6 +496,7 @@ float3 ComputeIBL(float3 N, float3 V, float3 albedo, float3 F0, float roughness,
 	// Env-cube specular is part of the baked ambient approximation, so it's dialed by IBLIntensity like the
 	// diffuse below.
 	float3 specular = envRadiance * specWeight * IBLIntensity;
+	float envSpecAO = ao;
 
 	// With RT GI the env cube still holds the open sky, so this specular is attenuated twice. The roughness fade
 	// (#163) makes ROUGH surfaces, whose wide lobe overlaps the diffuse indirect, defer further to the traced
@@ -511,7 +512,14 @@ float3 ComputeIBL(float3 N, float3 V, float3 albedo, float3 F0, float roughness,
 		const float3 skyIrradiance = Cubemaps[NonUniformResourceIndex(IrradianceCubeIndex)].SampleLevel(LinearSampler, N, 0).rgb * IBLIntensity;
 		const float3 lumaWeights = float3(0.2126, 0.7152, 0.0722);
 		specular *= saturate(dot(giIrradiance, lumaWeights) / max(dot(skyIrradiance, lumaWeights) * max(GIIntensity, 1e-3), 1e-6));
+
+		// #623: the ratio above already occludes this term, so the switch leaves AO off it.
+		if (EnvSpecSkipAO != 0)
+		{
+			envSpecAO = 1.0;
+		}
 	}
+	specular *= envSpecAO;
 
 	// RT reflections (#129): for smooth surfaces, blend in the traced reflection of the ACTUAL scene. The
 	// trace now runs in a SEPARATE full-res pass (ReflectionPass) that writes raw reflected radiance into a
@@ -525,14 +533,14 @@ float3 ComputeIBL(float3 N, float3 V, float3 albedo, float3 F0, float roughness,
 		const float2 reflUv = pixelPos / max(RenderTargetSize, float2(1.0, 1.0)); // plain UV: effects jittered like geometry now
 		const float3 rt = Textures[NonUniformResourceIndex(ReflectionTextureIndex)].SampleLevel(LinearSampler, reflUv, 0).rgb;
 		const float reflWeight = saturate(1.0 - roughness / max(ReflMaxRoughness, 1e-3));
-		const float3 specularRT = rt * specWeight * ReflIntensity;
+		const float3 specularRT = rt * specWeight * ReflIntensity * ao;
 		specular = lerp(specular, specularRT, reflWeight);
 	}
 
 	// diffuse already carries its own scale (IBLIntensity for the baked path, GIIntensity for the traced GI);
 	// specular likewise (IBLIntensity for the env cube, ReflIntensity for the RT reflection). kd (metal
-	// energy) + ao modulate the whole ambient.
-	return (kd * diffuse + specular) * ao;
+	// energy) modulates the diffuse. specular already carries its AO factor per source.
+	return kd * diffuse * ao + specular;
 }
 
 // One light's Cook-Torrance contribution (diffuse + specular), given the already-normalized light

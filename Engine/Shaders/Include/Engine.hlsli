@@ -145,7 +145,7 @@ cbuffer FrameCB : register(b0, space0)
 	// #163: fades the env-cube SPECULAR ambient by roughness when RT GI is active (see DefaultLit ComputeIBL).
 	// 0 = off (old behavior), 1 = full linear roughness fade. Reuses a former pad slot (layout unchanged).
 	float GISpecAmbientFade;
-	float _IBLPad1;
+	uint EnvSpecSkipAO; // #623: 1 = no AO on the env-cube specular under RT GI
 	float _IBLPad2;
 
 	// Texture mip-LOD bias (#44 TAA): negative under TAA (~-1) so jittered sampling fetches a sharper mip
