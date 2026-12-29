@@ -442,13 +442,13 @@
       "permutations": 2
     },
     "Radiance2DTrace.frag": {
-      "vgprs": 31.0,
-      "sgprs": 106.0,
+      "vgprs": 29.0,
+      "sgprs": 84.0,
       "lds": 0.0,
       "scratch": 0.0,
       "vgpr_spills": 0.0,
       "sgpr_spills": 0.0,
-      "isa_size": 3924.0,
+      "isa_size": 3196.0,
       "permutations": 2
     },
     "Reflection.comp": {
