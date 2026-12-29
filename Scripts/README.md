@@ -842,6 +842,15 @@ after). The frozen control was unaffected, since it converges over 400 held fram
 ORDERING across probes and techniques survived the rescale unchanged, which is what the metric is read
 for. The absolute values did not.
 
+**Motion numbers captured before 9cfb0fed (#645) compare route frame N+1 with the reference for N.**
+The capture stamped each image with the previous frame's route frame and pose, from the first version
+of sequence capture (fc0a7f7a) on. FLIP, PSNR, SSIM, tFLIP, motionPenalty and JOD from those captures
+all carry one frame of misregistration (of the camera on the moving probes, of the rotating props on
+`static`). They include the baselines captured in August 2026 and the motion results quoted in this
+file. A small difference between two settings in them does not support a default, and a baseline from
+before the fix is not comparable with a later build. Static captures (`quality-bench.py`) do not use
+the stamp.
+
 **A scene without object motion cannot answer the denoiser question at all.** Measured on GI a-trous
 iterations by JOD, on static geometry versus with animated occluders:
 

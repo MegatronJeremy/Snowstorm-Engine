@@ -53,7 +53,7 @@ RT ranks ahead of SSR and raster at every viewpoint on both cards, but by small 
 
 The shared a-trous filter is guided by the receiver's normal and depth. Across a flat reflective surface both are constant, so the kernel is wide open exactly where reflected detail lives. `render.reflections.denoise.iterations` therefore defaults to 0.
 
-Measured on `Sponza-Motion.world`, `all-rt`, iterations 0 against the old default 3 (numbers from `Scripts/README.md` and the CVar description at `b767668`, where neither the GPU nor the capture date is recorded, so treat both as unstated):
+Measured on `Sponza-Motion.world`, `all-rt`, iterations 0 against the old default 3 (numbers from `Scripts/README.md` and the CVar description at `b767668`, where neither the GPU nor the capture date is recorded, so treat both as unstated). They predate the #645 capture fix, so each frame was scored against the reference of the frame before it ([Limits](path-traced-reference.md#limits)):
 
 | Metric | 0 iterations | 3 iterations |
 | --- | --- | --- |
