@@ -328,8 +328,8 @@ namespace Snowstorm
 		// Two consumers, both needing the same answer to "what was actually on screen". The perf benchmark
 		// stamps size and pose into its JSON so a ms number can be rejected when the baseline was captured at
 		// a different size or viewpoint (neither is pinnable by a CVar, since the render size follows the
-		// host's viewport). The motion quality capture keys off PathFrame, because a route frame index is the
-		// only clock a separate reference run can reproduce.
+		// host's viewport). It is set after the viewport passes are added, so anything that runs while they are
+		// being added reads the previous frame and must stamp from its own camera (StampCameraView).
 		struct FrameViewInfo
 		{
 			uint32_t Width = 0;

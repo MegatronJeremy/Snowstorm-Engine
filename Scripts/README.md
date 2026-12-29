@@ -23,7 +23,7 @@ py Scripts/smoke-test.py --staged        # run the PACKAGE in build/stage/<confi
 py Scripts/smoke-test.py --strict        # enable deeper Vulkan validation (see below)
 ```
 
-`--staged` also fails an app whose exit log shows any shader stage compiled by dxc, since the stage cooks its shaders (Render README). That part has not run on a GPU.
+`--staged` also fails an app whose exit log shows any shader stage compiled by dxc, since the stage cooks its shaders (Render README). Runtime and Pong, which boot a `StartScene`, also fail on an `Asset cache miss:` line, meaning they cooked a mesh or texture themselves. They run first, because an earlier app would cook what is missing into the same cache. The other apps only note it, as does Runtime under `--scene` or `--project`, which open what the stage did not cook for. A whole-file mesh (`quad.obj`) has no cooked geometry and parses its source on every run, so it logs a miss only for its bounds. The stage copies `Engine/cache` before it cooks, so on a warm machine this does not show that AssetCook alone covers them. Neither check has run on a GPU.
 
 `--exe <path> [--cwd <dir>]` smoke-tests one executable built outside this repository (a game consuming the engine as a submodule, such as Snowstorm-Doom): same environment, settle rule, timeout, `--frames`, `--strict`, `--headless`, `--scene`/`--project` and log scan as a built-in target, named after the exe's stem. A relative `--exe` and `--cwd` resolve against the directory the script is run from, which is also the default working directory, since a game resolves its own `Projects/...` against its root. Validation layers still come from this repository's vcpkg tree (`--triplet`). It excludes `--only` and `--staged`. `Scripts/test_smoke_test_exe.py` covers the resolution and flag rules GPU-free. A real run of an external game is unverified.
 
@@ -579,6 +579,32 @@ Every run sets `SS_CONFIG_IGNORE=1`, so a capture is code defaults plus the tech
 never this machine's persisted `SnowstormConfig.cfg`. Note that only `all-rt` and the
 three shadow entries override `render.shadows.mode`: every other technique renders with the default
 shadow map, so shadowing is a constant across them rather than something they measure.
+
+### RT shadow over-brightness A/Bs (#623)
+
+Two default-off switches, each compared off and on against the same path-traced reference, which reads neither. Build Debug, then run from the repo root in PowerShell. For each switch:
+
+1. `render.ibl.exclude_sun` (IBL cubes without the sun disk): `$v = "SS_RENDER_IBL_EXCLUDE_SUN"`
+2. `render.gi.spec_skip_ao` (no AO on env-cube specular under RT GI or SSGI): `$v = "SS_RENDER_GI_SPEC_SKIP_AO"`
+
+```
+Remove-Item "Env:$v" -ErrorAction Ignore
+py Scripts/quality-bench.py --only rtgi
+py Scripts/quality-bench.py --only all-rt
+py Scripts/analyze-shadow-fill.py
+Set-Item "Env:$v" 1
+py Scripts/quality-bench.py --only rtgi
+py Scripts/quality-bench.py --only all-rt
+py Scripts/analyze-shadow-fill.py
+Remove-Item "Env:$v"
+```
+
+- Set one switch at a time, and never pass `--update-baseline`.
+- Read the atrium `shadow_fill` of the `all-rt (current defaults)` row (1 matches the path trace) and FLIP on the three viewpoints.
+- `exclude_sun` removes light. It is supported if `shadow_fill` moves toward 1 and FLIP does not get worse.
+- `spec_skip_ao` replaces an AO factor of at most 1 with 1, so it can keep or raise `shadow_fill` but never lower it. FLIP decides: it is supported if `all-rt` FLIP improves on the three viewpoints and `rtgi` FLIP does not get worse. Report `shadow_fill` next to FLIP as the cost.
+- The `rtgi` pair runs with the AO mode off, so the switch drops material AO alone. In the `all-rt` pair it drops material AO times RTAO. If `rtgi` gets worse while `all-rt` improves, a default change should keep material AO.
+- Before a default change, run `--only raster` too for `exclude_sun`, which also changes raster's ambient. `spec_skip_ao` cannot change a frame without GI (RT or SSGI).
 
 ### Emissive NEE convergence (`Emitters.world`)
 

@@ -73,7 +73,7 @@ RX 9060 XT, commit 42aa0b5c, 2026-12-28, headless Debug, `Emitters.world`, 1024x
 | 8192 | 0.0279 | 42.49 | 0.18% | 0.9992, 0.9995, 0.9994 | 0.0014 / 0.0211 |
 
 - **Noise.** On flat patches, the mean difference between neighbouring pixels is about 2.5 to 3.8 times lower with NEE on for the walls, floor and most of the ceiling, and about 1.5 times lower on the ceiling to the right of the warm panel, at both frame counts.
-- **Agreement.** The means match, but the p99 does not fall with more frames. The ceiling within about half a metre of the warm panel is darker with NEE on at both counts, by 3 to 6 levels of 255 nearest the panel and about 1 or less beyond 60 cm (#629).
+- **Agreement.** The means match, but the p99 does not fall with more frames. The ceiling within about half a metre of the warm panel is darker with NEE on at both counts, by 3 to 6 levels of 255 nearest the panel and about 1 or less beyond 60 cm (#629). The captured commit measured the NEE shadow ray's direction and length from the surface point but traced it from the offset origin, so a ray grazing the panel's back face hit the panel. Integrating the back-face light that loses gives 0.011 to 0.002 of linear radiance from 7 to 53 cm beside the panel, against a deficit of 0.011 to 0.0015 read back from the PNGs (assuming exposure 1). Both numbers come from the shader math and these captures, not from a capture of the corrected shader, and the table and noise figures above predate the correction.
 
 FLIP and PSNR compare display-space images. The means and block errors come from the capture run and do not reproduce from its PNGs.
 
