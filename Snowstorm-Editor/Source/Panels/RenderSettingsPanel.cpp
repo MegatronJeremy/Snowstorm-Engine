@@ -163,7 +163,17 @@ namespace Snowstorm
 			Renderer::SetVSync(vsync);
 			CVars::VSync.Set(vsync);
 		}
-		Slider("Exposure", CVars::Exposure, 0.1f, 8.0f, "%.2f", "Drag to adjust, or Ctrl+Click to type a value.");
+		Checkbox("Auto Exposure", CVars::ExposureAuto);
+		const bool autoExposure = CVars::AutoExposureActive();
+		if (autoExposure)
+		{
+			const auto& readout = renderer.GetAutoExposureReadout();
+			ImGui::SameLine();
+			ImGui::TextDisabled("%+.2f EV (target %+.2f)", readout.ExposureLog2, readout.TargetLog2);
+		}
+		// render.exposure is the whole exposure with auto exposure off and a compensation multiplier with it on.
+		Slider(autoExposure ? "Compensation###Exposure" : "Exposure###Exposure", CVars::Exposure, 0.1f, 8.0f, "%.2f",
+		       "Linear multiplier before the tonemap. Drag to adjust, or Ctrl+Click to type a value.");
 
 		ImGui::Spacing();
 		if (ImGui::CollapsingHeader("Post-Processing", ImGuiTreeNodeFlags_DefaultOpen))
