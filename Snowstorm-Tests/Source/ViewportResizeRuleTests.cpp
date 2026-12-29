@@ -65,6 +65,14 @@ TEST_CASE("ViewportResizeRule: without ImGui the window size is used, even when 
 	CHECK(ResolveSize(false, {}, {32, 32}, 0, 0).Valid);
 }
 
+TEST_CASE("ViewportResizeRule: a minimised window has no size unless one is forced", "[viewport]")
+{
+	CHECK_FALSE(ResolveSize(false, {}, {0, 0}, 0, 0).Valid);
+	const auto r = ResolveSize(false, {}, {0, 0}, 1920, 1080);
+	CHECK(r.Valid);
+	CHECK(r.Size == Extent{1920, 1080});
+}
+
 TEST_CASE("ViewportResizeRule: forced resolution needs both dimensions positive", "[viewport]")
 {
 	CHECK(ResolveSize(false, {}, {1920, 1080}, 1920, 1080).Size == Extent{1920, 1080});
