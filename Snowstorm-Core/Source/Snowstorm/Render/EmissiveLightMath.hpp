@@ -49,6 +49,30 @@ namespace Snowstorm::EmissiveLightMath
 		return s;
 	}
 
+	struct ShadowSegment
+	{
+		glm::vec3 Direction{0.0f};
+		float Distance = 0.0f;
+		float TMax = 0.0f;
+	};
+
+	// The occlusion ray from an already offset origin to a sampled point on an emitter, mirrored by
+	// EmissiveNeeSample in PathTrace.comp.hlsl. It must be measured from the origin that is traced: otherwise the
+	// ray ends behind the emitter by the offset, and occludes its own sample once that exceeds the end gap times
+	// the cosine at the emitter. The end gap keeps the emitter itself out of the query.
+	inline ShadowSegment ShadowSegmentTo(const glm::vec3& origin, const glm::vec3& target)
+	{
+		ShadowSegment s;
+		const glm::vec3 d = target - origin;
+		s.Distance = glm::length(d);
+		if (s.Distance > 0.0f)
+		{
+			s.Direction = d / s.Distance;
+			s.TMax = std::max(s.Distance - std::max(1e-3f, s.Distance * 1e-5f), 0.0f);
+		}
+		return s;
+	}
+
 	// Converts an area-measure density at a point on a light to a solid-angle density at the shading point:
 	// pdf_w = pdf_a * d^2 / |cos(theta_light)|. Returns 0 at grazing or back-facing angles, where the sample
 	// carries no usable energy and the conversion diverges.
