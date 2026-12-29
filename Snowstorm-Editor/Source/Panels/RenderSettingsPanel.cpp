@@ -237,7 +237,7 @@ namespace Snowstorm
 			}
 			Checkbox("Temporal Jitter (Halton 2,3)", CVars::Jitter);
 
-			const char* debugItems[] = {"Normal", "Motion Vectors", "Ambient Occlusion", "Reflections", "Global Illumination", "World Normals", "Half-res GI (raw)", "Half-res GI (denoised)", "RT Shadow (raw)", "RT Shadow (denoised)", "DDGI Irradiance Atlas"};
+			const char* debugItems[] = {"Normal", "Motion Vectors", "Ambient Occlusion", "Reflections", "Global Illumination", "World Normals", "Half-res GI (raw)", "Half-res GI (denoised)", "RT Shadow (raw)", "RT Shadow (denoised)", "DDGI Irradiance Atlas", "Sun Cascades"};
 			Combo("Debug View", CVars::DebugView, debugItems);
 		}
 

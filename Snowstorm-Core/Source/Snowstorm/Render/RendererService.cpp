@@ -177,7 +177,7 @@ namespace Snowstorm
 			uint32_t CascadeCount = 0;
 			uint32_t CascadeAtlasIndex = 0;
 			float CascadeFadeStart = 0.0f;
-			uint32_t _CascadePad0 = 0;
+			uint32_t DebugCascades = 0;
 			glm::vec4 CascadeBlendStart{0.0f};
 			glm::vec4 CascadeDepthBiasScale{1.0f}; // depth bias: cascade width over its depth range
 		};
@@ -546,6 +546,8 @@ namespace Snowstorm
 			frame.CascadeAtlasIndex = m_CascadeAtlasIndex;
 			frame.CascadeBlendStart = b.BlendStart;
 			frame.CascadeFadeStart = b.FadeStart;
+			// Only while the raster atlas actually shades the sun, so RT shadows are never tinted.
+			frame.DebugCascades = (CVars::DebugView.Get() == 11 && frame.RTShadowEnabled == 0) ? 1u : 0u;
 		}
 
 		const Ref<Buffer>& frameUBO = m_FrameUniformBuffers[perFrameFrameSets[frameIndex].get()];

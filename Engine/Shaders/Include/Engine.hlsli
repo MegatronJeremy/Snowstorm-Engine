@@ -276,7 +276,7 @@ cbuffer FrameCB : register(b0, space0)
 	uint CascadeCount;
 	uint CascadeAtlasIndex;
 	float CascadeFadeStart; // view depth where shadows start fading out towards the last split
-	uint _CascadePad0;
+	uint DebugCascades;     // 1 = tint the frame by sun cascade (DebugView == 11)
 	float4 CascadeBlendStart; // view depth where cascade i starts blending into i + 1 (== split: no band)
 	float4 CascadeDepthBiasScale;
 };
