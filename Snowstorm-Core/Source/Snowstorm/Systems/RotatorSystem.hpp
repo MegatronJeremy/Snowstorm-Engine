@@ -30,10 +30,10 @@ namespace Snowstorm
 		void Apply(float dt, entt::entity gizmoHeld);
 
 	private:
-		// Clock value the rotation was last advanced on: the camera route's frame index while a route is
-		// running, otherwise the renderer's frame counter. Rotation must advance once per RENDERED frame,
-		// not once per loop iteration, or a capture's props sit at a different angle than the frame index
-		// implies. UINT64_MAX so the first tick always runs.
+		// Clock value the rotation was last advanced on: the frame index of a fixed-step camera route when
+		// there is one (held at 0 before it starts), otherwise the renderer's frame counter. Rotation must
+		// advance once per RENDERED frame, not once per loop iteration, or a capture's props sit at a
+		// different angle than the frame index implies. UINT64_MAX so the first tick always runs.
 		uint64_t m_LastFrame = UINT64_MAX;
 	};
 }

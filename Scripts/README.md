@@ -705,7 +705,8 @@ Freezing has to stop the whole world, not just pin the camera. `camera.override`
 while animated props keep spinning through a 1200-frame accumulation, so the reference converges to a
 smear of every angle they passed rather than the state the captured frame had. For the same reason
 the reference cache is keyed on the ROUTE FRAME, never the pose: the route parks at its end, so
-frames 900 and 901 share a pose while the props sit at different angles.
+frames 900 and 901 share a pose while the props sit at different angles. Props hold while the route waits
+at frame 0 for the scene, so their angle at a route frame does not depend on load time.
 
 **The scene is `Sponza-Motion.world`**, Sponza plus four rotating props at eye height between the
 route and the colonnade. The static gates keep plain `Sponza.world` deliberately: animating props
