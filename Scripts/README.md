@@ -940,6 +940,11 @@ nave. Catmull-Rom overshoots outside its control points at a direction reversal 
 one, so checking only the authored points would not prove containment. Changing the route invalidates
 every motion baseline, exactly like `BENCH_CAMERA` does for perf: re-capture in the same commit.
 
+A fixed-step route starts when the scene is ready, at a renderer frame that depends on load time, and
+noise seeds and TAA jitter are keyed on that counter. `camera.path.start_frame=N` also holds the start
+until renderer frame N, so runs share both. The log prints the start frame, and warns when the scene was
+ready only after N.
+
 ### Selecting a learned technique (denoiser, upscaler)
 
 Two selection traps, both of which produced a wrong verdict here before being caught:

@@ -56,6 +56,25 @@ TEST_CASE("Fixed-step Frame follows the renderer counter, ignoring skipped ticks
 	CHECK(path.Time == CameraPathTimeAtFrame(900));
 }
 
+TEST_CASE("Fixed-step path waits for both readiness and the earliest frame", "[camera][path]")
+{
+	CameraPathComponent path;
+	AdvanceCameraPath(path, true, true, 299, -1, 0.0f, 300);
+	CHECK_FALSE(path.Started);
+	AdvanceCameraPath(path, true, false, 300, -1, 0.0f, 300);
+	CHECK_FALSE(path.Started);
+
+	// Ready only after the earliest frame: it starts then, unpinned.
+	AdvanceCameraPath(path, true, true, 310, -1, 0.0f, 300);
+	CHECK(path.Started);
+	CHECK(path.StartFrame == 310);
+
+	CameraPathComponent pinned;
+	AdvanceCameraPath(pinned, true, true, 300, -1, 0.0f, 300);
+	CHECK(pinned.Started);
+	CHECK(pinned.StartFrame == 300);
+}
+
 TEST_CASE("sim.freeze_frame clamps Frame and Time", "[camera][path]")
 {
 	CameraPathComponent path;
