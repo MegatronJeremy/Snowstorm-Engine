@@ -136,7 +136,7 @@ TEST_CASE("Every Sandbox scene parses and resolves its asset handles", "[sandbox
 			{
 				if (entityIds.count(d))
 					continue;
-				const AssetMetadata* meta = registry.GetMetadata(UUID::FromString(d));
+				const AssetMetadata* meta = registry.GetMetadata(Snowstorm::UUID::FromString(d));
 				INFO("handle " << d << " is not in AssetRegistry.json");
 				REQUIRE(meta != nullptr);
 				INFO("handle " << d << " names " << meta->Path.generic_string() << ", which is missing on disk");
