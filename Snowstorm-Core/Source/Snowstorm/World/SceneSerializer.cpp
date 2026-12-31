@@ -4,6 +4,7 @@
 #include "Snowstorm/Components/TagComponent.hpp"
 #include "Snowstorm/Components/ComponentRegistry.hpp"
 #include "Snowstorm/Components/DoNotSerializeComponent.hpp"
+#include "Snowstorm/Core/Log.hpp"
 
 #include "Snowstorm/Assets/AssetManagerSingleton.hpp"
 #include "Snowstorm/Components/MaterialComponent.hpp"
@@ -72,7 +73,7 @@ namespace Snowstorm
 		return true;
 	}
 
-	Entity SceneSerializer::DeserializeEntity(World& world, const json& entJ)
+	Entity SceneSerializer::DeserializeEntity(World& world, const json& entJ, std::set<std::string>* reportedUnknown)
 	{
 		const std::string uuidStr = entJ.value("UUID", "0");
 		const std::string name = entJ.value("Name", "Entity");
@@ -101,6 +102,11 @@ namespace Snowstorm
 
 			if (found == registry.end())
 			{
+				if (!reportedUnknown || reportedUnknown->insert(compTypeName).second)
+				{
+					SS_CORE_WARN("Scene load: unknown component '{}' on entity '{}' ({}) dropped, and saving the scene loses its data",
+					             compTypeName, name, uuidStr);
+				}
 				continue;
 			}
 
@@ -181,9 +187,10 @@ namespace Snowstorm
 			return false;
 		}
 
+		std::set<std::string> reportedUnknown;
 		for (const auto& entJ : root["Entities"])
 		{
-			DeserializeEntity(world, entJ);
+			DeserializeEntity(world, entJ, &reportedUnknown);
 		}
 
 		return true;

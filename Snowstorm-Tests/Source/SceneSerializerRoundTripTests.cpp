@@ -6,10 +6,12 @@
 #include "Snowstorm/Components/MeshComponent.hpp"
 #include "Snowstorm/Components/TagComponent.hpp"
 #include "Snowstorm/Components/TransformComponent.hpp"
+#include "Snowstorm/Core/LogBuffer.hpp"
 #include "Snowstorm/World/Entity.hpp"
 #include "Snowstorm/World/SceneSerializer.hpp"
 #include "Snowstorm/World/World.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 
@@ -163,6 +165,32 @@ TEST_CASE("Missing and malformed scene files fail without adding entities", "[se
 	CHECK_FALSE(SceneSerializer::DeserializeFromString(world, "[1,2"));
 
 	CHECK(CountEntities(world) == 0);
+}
+
+TEST_CASE("An unknown component is warned about once per load and the rest still loads", "[serialize]")
+{
+	const std::string scene = R"({"Entities":[
+		{"UUID":"4001","Name":"First","Components":{
+			"NoSuchComponent":{},
+			"Snowstorm::TransformComponent":{"Position":[1,2,3]}}},
+		{"UUID":"4002","Name":"Second","Components":{"NoSuchComponent":{}}}
+	]})";
+
+	LogBuffer::Get().Clear();
+	World world;
+	REQUIRE(SceneSerializer::DeserializeFromString(world, scene));
+
+	CHECK(CountEntities(world) == 2);
+	const Entity first = world.FindEntityByUUID(UUID{4001});
+	REQUIRE(first);
+	REQUIRE(first.HasComponent<TransformComponent>());
+	CHECK(first.GetComponent<TransformComponent>().Position == glm::vec3{1.0f, 2.0f, 3.0f});
+
+	const auto log = LogBuffer::Get().Snapshot();
+	const auto isUnknownWarning = [](const LogBuffer::Entry& e)
+	{ return e.LevelValue == LogBuffer::Level::Warn && e.Text.find("NoSuchComponent") != std::string::npos; };
+	REQUIRE(std::ranges::count_if(log, isUnknownWarning) == 1);
+	CHECK(std::ranges::find_if(log, isUnknownWarning)->Text.find("'First'") != std::string::npos);
 }
 
 TEST_CASE("Serialize reports failure for an unwritable path", "[serialize]")
