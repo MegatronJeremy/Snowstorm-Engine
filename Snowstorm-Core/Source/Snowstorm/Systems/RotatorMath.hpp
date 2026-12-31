@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Snowstorm/Components/CameraPathComponent.hpp"
 #include "Snowstorm/Components/RotatorComponent.hpp"
 #include "Snowstorm/Components/TransformComponent.hpp"
 
@@ -44,11 +45,18 @@ namespace Snowstorm
 		tr.Rotation = glm::vec3(pitch, yaw, roll);
 	}
 
-	// A fixed-step or route-driven run advances only when its clock moved; a free-running one every call.
-	// lastFrame starts at UINT64_MAX so the first tick always runs.
-	inline bool RotatorTickDue(const bool fixedStep, const bool routeDriven, const uint64_t clock, const uint64_t lastFrame)
+	// The clock props advance on. A fixed-step route drives them by its own frame index, also while it is held
+	// at frame 0 before its start: the length of that hold depends on load time.
+	inline uint64_t RotatorClock(const bool fixedStep, const CameraPathComponent* route, const uint64_t renderFrame)
 	{
-		return !((fixedStep || routeDriven) && clock == lastFrame);
+		return fixedStep && route ? route->Frame : renderFrame;
+	}
+
+	// A fixed-step run advances only when its clock moved. A free-running one advances every call.
+	// lastFrame starts at UINT64_MAX so the first tick always runs.
+	inline bool RotatorTickDue(const bool fixedStep, const uint64_t clock, const uint64_t lastFrame)
+	{
+		return !fixedStep || clock != lastFrame;
 	}
 
 	// The entity the editor gizmo holds keeps its manual edit; entt::null holds nothing.

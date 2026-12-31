@@ -28,29 +28,25 @@ namespace Snowstorm
 		// When a scripted route is running, the props advance on ITS frame index, not on a private counter
 		// and not on the renderer's. Tying them together by construction is what makes the two agree:
 		//
-		//  - the route holds at frame 0 until the scene is resident, so props stay at their authored angle
-		//    during loading instead of spinning for however long streaming happened to take;
+		//  - the route holds at frame 0 until the scene is resident, so props hold too during loading instead
+		//    of spinning for however long streaming happened to take;
 		//  - sim.freeze_frame clamps the route's frame, so the props stop on exactly the frame the camera
 		//    does, which is what makes a still path-traced reference match the moving frame it is paired
 		//    with rather than showing the props at an angle that frame never had.
 		//
 		// CameraPathSystem is registered immediately before this system in the Logic phase, so its index is
-		// already current this frame. With no route running, fall back to advancing once per rendered frame.
-		uint64_t clock = ServiceView<RendererService>().GetFrameCounter();
-		bool routeDriven = false;
-		for (const auto view = m_World->GetRegistry().view<const CameraPathComponent>(); const auto e : view)
+		// already current this frame. With no fixed-step route, fall back to advancing once per rendered frame.
+		const CameraPathComponent* route = nullptr;
+		if (CVars::CameraPath.Get())
 		{
-			if (const auto& path = view.get<const CameraPathComponent>(e); path.Started)
-			{
-				clock = path.Frame;
-				routeDriven = true;
-				break;
-			}
+			const auto routes = m_World->GetRegistry().view<const CameraPathComponent>();
+			route = routes.empty() ? nullptr : &routes.get<const CameraPathComponent>(*routes.begin());
 		}
+		const uint64_t clock = RotatorClock(fixedStep, route, ServiceView<RendererService>().GetFrameCounter());
 
-		if (!RotatorTickDue(fixedStep, routeDriven, clock, m_LastFrame))
+		if (!RotatorTickDue(fixedStep, clock, m_LastFrame))
 		{
-			return; // nothing advanced this frame (skipped render, or the route is frozen)
+			return; // nothing advanced this frame (skipped render, or the route is held or frozen)
 		}
 		m_LastFrame = clock;
 
