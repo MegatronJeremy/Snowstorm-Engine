@@ -3,6 +3,7 @@
 #include "Snowstorm/World/World.hpp"
 
 #include <nlohmann/json_fwd.hpp>
+#include <set>
 #include <string>
 
 namespace Snowstorm
@@ -29,6 +30,8 @@ namespace Snowstorm
 
 		// Recreate an entity from a JSON object produced by SerializeEntity, preserving its UUID (so an
 		// undone delete returns with its original identity). Returns the new Entity (invalid on failure).
-		static Entity DeserializeEntity(World& world, const nlohmann::json& in);
+		// A component key nothing registered is dropped with a warning. A caller loading many entities passes
+		// one set, so each key is logged once.
+		static Entity DeserializeEntity(World& world, const nlohmann::json& in, std::set<std::string>* reportedUnknown = nullptr);
 	};
 }
