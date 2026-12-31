@@ -3,6 +3,7 @@
 #include "Snowstorm/Assets/AssetRegistry.hpp"
 #include "Snowstorm/Assets/MaterialAssetIO.hpp"
 #include "Snowstorm/Assets/ReferenceClosure.hpp"
+#include "Snowstorm/Components/ComponentRegistry.hpp"
 #include "Snowstorm/Math/CameraRoute.hpp"
 
 #include <algorithm>
@@ -152,6 +153,40 @@ TEST_CASE("Every Sandbox scene parses and resolves its asset handles", "[sandbox
 				INFO("material texture handle " << tex << " is not in AssetRegistry.json");
 				REQUIRE(meta != nullptr);
 				CHECK(fs::exists(ResolveGame(meta->Path)));
+			}
+		}
+	}
+}
+
+// A key nothing registers is dropped on load and lost on the next save. The registry here is Core's, the
+// linked PongGame's and the Editor's Mandelbrot example (see CMakeLists.txt).
+TEST_CASE("Every component in a committed scene is registered", "[sandbox][content]")
+{
+	std::set<std::string> registered;
+	for (const auto& info : GetComponentRegistry())
+	{
+		if (info.Type.is_valid())
+			registered.insert(info.Type.get_name().to_string());
+	}
+
+	for (const char* project : {"Sandbox", "Pong"})
+	{
+		const auto scenes = FilesWithExtension(fs::path(SS_REPO_ROOT) / "Projects" / project / "assets" / "scenes", ".world");
+		REQUIRE_FALSE(scenes.empty());
+
+		for (const auto& scenePath : scenes)
+		{
+			const nlohmann::json scene = ReadJson(scenePath);
+			REQUIRE(scene.contains("Entities"));
+			for (const auto& ent : scene["Entities"])
+			{
+				if (!ent.contains("Components"))
+					continue;
+				for (const auto& [key, value] : ent["Components"].items())
+				{
+					INFO(scenePath.filename().string() << ": entity '" << ent.value("Name", "") << "' holds unregistered " << key);
+					CHECK(registered.count(key) == 1);
+				}
 			}
 		}
 	}

@@ -22,8 +22,8 @@ namespace
 
 // A game's components live in its own library, and their registration is a static initializer in a
 // translation unit nothing references. Only a WHOLE_ARCHIVE link keeps it, and losing it is silent in
-// every direction: SceneSerializer skips an unregistered component with a bare `continue`, so the scene
-// still loads and the entity simply does nothing, and a subsequent save deletes the block from the file.
+// every direction: SceneSerializer only warns about an unregistered component, so the scene still loads
+// and the entity simply does nothing, and a subsequent save deletes the block from the file.
 //
 // The names are unqualified because that is what PongComponents.cpp registers, and therefore the
 // serialization key already committed in Pong.world. Asserting the exact strings is deliberate: changing

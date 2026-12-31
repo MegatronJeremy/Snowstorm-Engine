@@ -25,7 +25,12 @@ set(EDITOR_UNDO_SOURCES
     ${SS_ENGINE_SOURCE_DIR}/Snowstorm-Editor/Source/Singletons/StandalonePlay.cpp
     ${SS_ENGINE_SOURCE_DIR}/Snowstorm-Editor/Source/Singletons/ShortcutTable.cpp
 )
-target_sources(Snowstorm-Tests PRIVATE ${TEST_SOURCES} ${EDITOR_UNDO_SOURCES})
+# Sandbox's Startup.world holds the Editor's Mandelbrot example component, so SandboxContentTests needs its
+# registration.
+set(EDITOR_COMPONENT_SOURCES
+    ${SS_ENGINE_SOURCE_DIR}/Snowstorm-Editor/Source/Examples/MandelbrotSet/MandelbrotControllerComponent.cpp
+)
+target_sources(Snowstorm-Tests PRIVATE ${TEST_SOURCES} ${EDITOR_UNDO_SOURCES} ${EDITOR_COMPONENT_SOURCES})
 
 target_include_directories(Snowstorm-Tests PRIVATE
     ${SS_ENGINE_SOURCE_DIR}/Snowstorm-Core/Source
