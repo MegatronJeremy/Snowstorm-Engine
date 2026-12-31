@@ -8,10 +8,12 @@
 namespace Snowstorm
 {
 	// Advances the path clock of one camera. Fixed step: Frame is the renderer frame counter relative to the
-	// frame the path started on (held at 0 until `ready`), clamped to `freezeFrame` when that is >= 0, and Time
-	// derives from Frame. Otherwise Time accumulates `dtSeconds` (interactive playback only).
+	// frame the path started on (held at 0 until `ready` and the counter has reached `earliestFrame`), clamped
+	// to `freezeFrame` when that is >= 0, and Time derives from Frame. Otherwise Time accumulates `dtSeconds`
+	// (interactive playback only).
 	inline void AdvanceCameraPath(CameraPathComponent& path, const bool fixedStep, const bool ready,
-	                              const uint64_t renderFrame, const int freezeFrame, const float dtSeconds)
+	                              const uint64_t renderFrame, const int freezeFrame, const float dtSeconds,
+	                              const uint64_t earliestFrame = 0)
 	{
 		if (!fixedStep)
 		{
@@ -19,7 +21,7 @@ namespace Snowstorm
 			return;
 		}
 
-		if (!path.Started && ready)
+		if (!path.Started && ready && renderFrame >= earliestFrame)
 		{
 			path.StartFrame = renderFrame;
 			path.Started = true;
