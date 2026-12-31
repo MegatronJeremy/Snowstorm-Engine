@@ -14,6 +14,8 @@
 
 #include <entt/entt.hpp>
 
+#include <algorithm>
+
 namespace Snowstorm
 {
 	void CameraPathSystem::Execute(const Timestep ts)
@@ -70,7 +72,17 @@ namespace Snowstorm
 			// Replaying to a frame and holding there (sim.freeze_frame) is what gives a moving frame a still
 			// scene to path-trace as its reference. Until the scene is ready the path holds at its frame-0 pose,
 			// so history and streaming both warm up at the pose the path actually begins from.
-			AdvanceCameraPath(path, fixedStep, ready, renderFrame, CVars::SimFreezeFrame.Get(), ts.GetSeconds());
+			const uint64_t earliest = static_cast<uint64_t>(std::max(0, CVars::CameraPathStartFrame.Get()));
+			const bool wasStarted = path.Started;
+			AdvanceCameraPath(path, fixedStep, ready, renderFrame, CVars::SimFreezeFrame.Get(), ts.GetSeconds(), earliest);
+			if (path.Started && !wasStarted)
+			{
+				SS_CORE_INFO("Camera path: started at renderer frame {}.", renderFrame);
+				if (earliest > 0 && renderFrame > earliest)
+				{
+					SS_CORE_WARN("camera.path.start_frame = {} passed before the scene was ready; this run is not pinned.", earliest);
+				}
+			}
 
 			if (!path.RouteLoadAttempted)
 			{

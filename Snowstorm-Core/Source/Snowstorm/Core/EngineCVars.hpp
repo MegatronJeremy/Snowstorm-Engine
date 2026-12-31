@@ -54,6 +54,9 @@ namespace Snowstorm::CVars
 	// the legacy circular orbit, which only suits an open scene. Loaded once by CameraPathSystem.
 	extern CVar<std::string> CameraPathFile;
 
+	// Renderer frame the fixed-step route waits for, so that runs share their noise seeds. 0 = no wait.
+	extern CVar<int> CameraPathStartFrame;
+
 	// Perf-bench warmup is DETECTED, not assumed: sampling starts once the GPU frame time stops moving
 	// (rolling peak-to-peak spread under this fraction of the mean), so a run cannot average part of the
 	// clock ramp. 0 skips detection and uses the minimum warmup only.
